@@ -67,6 +67,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/{main_token}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Control Puryfi Endpoint
+         * @description Enable, disable, lock or unlock PuryFi for this lock.
+         */
+        post: operations["control_puryfi_endpoint_api_session__main_token__control_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/{main_token}/link-token": {
         parameters: {
             query?: never;
@@ -796,6 +816,36 @@ export interface components {
             /** Detail */
             detail: components["schemas"]["ValidationError"][];
         };
+        /**
+         * PuryfiControlRequestSchema
+         * @description One manual PuryFi command sent from the extension Control Center.
+         */
+        PuryfiControlRequestSchema: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "enable" | "disable" | "lock" | "unlock";
+            /** Timer Seconds */
+            timer_seconds?: number | null;
+        };
+        /**
+         * PuryfiControlResultSchema
+         * @description Outcome of a manual PuryFi command and the refreshed session state.
+         */
+        PuryfiControlResultSchema: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "enable" | "disable" | "lock" | "unlock";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "success" | "queued";
+            session: components["schemas"]["ChasterExtensionSessionSchema"];
+        };
         /** PuryfiPermissionsSchema */
         PuryfiPermissionsSchema: {
             /** Wearer Can Control */
@@ -924,6 +974,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChasterExtensionConfigSchema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    control_puryfi_endpoint_api_session__main_token__control_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                main_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PuryfiControlRequestSchema"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PuryfiControlResultSchema"];
                 };
             };
             /** @description Validation Error */

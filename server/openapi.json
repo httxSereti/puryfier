@@ -126,6 +126,59 @@
         }
       }
     },
+    "/api/session/{main_token}/control": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Control Puryfi Endpoint",
+        "description": "Enable, disable, lock or unlock PuryFi for this lock.",
+        "operationId": "control_puryfi_endpoint_api_session__main_token__control_post",
+        "parameters": [
+          {
+            "name": "main_token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Main Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PuryfiControlRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuryfiControlResultSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/{main_token}/link-token": {
       "post": {
         "tags": [
@@ -2212,6 +2265,72 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "PuryfiControlRequestSchema": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "enable",
+              "disable",
+              "lock",
+              "unlock"
+            ],
+            "title": "Action"
+          },
+          "timer_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2592000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "PuryfiControlRequestSchema",
+        "description": "One manual PuryFi command sent from the extension Control Center."
+      },
+      "PuryfiControlResultSchema": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "enable",
+              "disable",
+              "lock",
+              "unlock"
+            ],
+            "title": "Action"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "queued"
+            ],
+            "title": "Status"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ChasterExtensionSessionSchema"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "status",
+          "session"
+        ],
+        "title": "PuryfiControlResultSchema",
+        "description": "Outcome of a manual PuryFi command and the refreshed session state."
       },
       "PuryfiPermissionsSchema": {
         "properties": {

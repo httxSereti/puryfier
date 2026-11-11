@@ -245,6 +245,11 @@ choose: it resolves to true for self-locks and false when a keyholder exists. An
 always wins. Once the session exists, a wearer can never change it, and a self-lock freezes its
 choice for the whole lock.
 
+The session **Control Center** uses the same permission. It sends `enable`, `disable`, `lock` or
+`unlock` commands through the durable PuryFi queue: when the plugin is offline, the command is
+reported as `queued` and delivered on the next connection. `lock` accepts an optional
+`timer_seconds`; it reuses the stored emergency password and generates one when none exists.
+
 ---
 
 ## 6. Duplication and archive
@@ -277,6 +282,7 @@ choice for the whole lock.
 | DELETE | `/api/session/{main_token}/automations/{id}` |
 | POST | `/api/session/{main_token}/automations/{id}/duplicate` |
 | PUT | `/api/session/{main_token}/permissions` |
+| POST | `/api/session/{main_token}/control` |
 
 ---
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Cog, History, House, LockKeyhole, Sparkles } from "lucide-react";
+import { Cog, Gamepad2, History, House, LockKeyhole, Sparkles } from "lucide-react";
 
 import AutomationActionLog from "@/components/common/automations/AutomationActionLog";
 import AutomationsSection from "@/components/common/automations/AutomationsSection";
@@ -7,6 +7,7 @@ import MotdCard from "@/components/common/cards/MotdCard";
 import PageHeader from "@/components/common/layout/PageHeader";
 import PageShell from "@/components/common/layout/PageShell";
 import PuryfiConnection from "@/components/common/sessions/PuryfiConnection";
+import PuryfiControlCenter from "@/components/common/sessions/PuryfiControlCenter";
 import SessionAutomationsSummary from "@/components/common/sessions/SessionAutomationsSummary";
 import SessionSettings from "@/components/common/sessions/SessionSettings";
 import SessionSkeleton from "@/components/common/sessions/SessionSkeleton";
@@ -24,10 +25,11 @@ import type {
     ChasterExtensionSessionSchema,
 } from "@/types/api";
 
-type SessionTab = "home" | "automations" | "actions" | "settings";
+type SessionTab = "home" | "control" | "automations" | "actions" | "settings";
 
 const TABS: TabItem[] = [
     { value: "home", label: "Home", icon: <House /> },
+    { value: "control", label: "Control Center", icon: <Gamepad2 /> },
     { value: "automations", label: "Automations", icon: <Sparkles /> },
     { value: "actions", label: "Actions", icon: <History /> },
     { value: "settings", label: "Settings", icon: <Cog />, align: "end" },
@@ -114,6 +116,7 @@ export default function Session() {
                         onChange={(value) => {
                             if (
                                 value === "home" ||
+                                value === "control" ||
                                 value === "automations" ||
                                 value === "actions" ||
                                 value === "settings"
@@ -141,6 +144,19 @@ export default function Session() {
                             {session.automation_mode && mainToken ? (
                                 <SessionAutomationsSummary mainToken={mainToken} />
                             ) : null}
+                        </div>
+                    ) : null}
+
+                    {activeTab === "control" && mainToken ? (
+                        <div role="tabpanel" aria-label="Control Center">
+                            <PuryfiControlCenter
+                                session={session}
+                                liveStatus={realtimeStatus}
+                                mainToken={mainToken}
+                                onSessionUpdated={(updated) =>
+                                    setSessionData(() => updated)
+                                }
+                            />
                         </div>
                     ) : null}
 

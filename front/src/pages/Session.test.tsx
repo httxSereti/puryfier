@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Session from "@/pages/Session";
 import { usePuryfiRealtimeStatus } from "@/hooks/usePuryfiRealtimeStatus";
-import { fetchSession, updateSessionPermissions } from "@/lib/http/session";
+import {
+    controlPuryfi,
+    fetchSession,
+    updateSessionPermissions,
+} from "@/lib/http/session";
 import {
     clearLocationHash,
     defaultConfig,
@@ -15,6 +19,7 @@ import {
 vi.mock("@/lib/http/session", () => ({
     fetchSession: vi.fn(),
     createLinkToken: vi.fn(),
+    controlPuryfi: vi.fn(),
     updateSessionPermissions: vi.fn(),
 }));
 
@@ -31,12 +36,14 @@ vi.mock("@/hooks/usePuryfiRealtimeStatus", () => ({
 }));
 
 const fetchSessionMock = vi.mocked(fetchSession);
+const controlPuryfiMock = vi.mocked(controlPuryfi);
 const updateSessionPermissionsMock = vi.mocked(updateSessionPermissions);
 const realtimeStatusMock = vi.mocked(usePuryfiRealtimeStatus);
 
 beforeEach(() => {
     clearLocationHash();
     fetchSessionMock.mockReset();
+    controlPuryfiMock.mockReset();
     updateSessionPermissionsMock.mockReset();
     realtimeStatusMock.mockReset();
     realtimeStatusMock.mockReturnValue(null);
@@ -152,17 +159,84 @@ describe("Session page", () => {
         expect(fetchSessionMock).toHaveBeenCalledTimes(2);
     });
 
-    it("shows Home, Automations, Actions and Settings tabs", async () => {
+    it("shows Home, Control Center, Automations, Actions and Settings tabs", async () => {
         setChasterHash({ mainToken: "main-token" });
         fetchSessionMock.mockResolvedValue(makeSession({ role: "keyholder" }));
 
         render(<Session />);
 
         expect(await screen.findByRole("tab", { name: "Home" })).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Control Center" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Automations" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Actions" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Settings" })).toBeInTheDocument();
         expect(screen.getByText("Puryfi is not linked")).toBeInTheDocument();
+    });
+
+    it("shows the PuryFi control center tab", async () => {
+        setChasterHash({ mainToken: "main-token" });
+        fetchSessionMock.mockResolvedValue(
+            makeSession({
+                role: "keyholder",
+                is_online: true,
+                has_linked_plugin: true,
+            }),
+        );
+        realtimeStatusMock.mockReturnValue({
+            is_online: true,
+            has_linked_plugin: true,
+            puryfi_version: "0.8.8.0",
+            puryfi_username: "alice",
+            puryfi_support_tier: null,
+            puryfi_enabled: true,
+            puryfi_has_lock: false,
+        });
+        const user = userEvent.setup();
+
+        render(<Session />);
+
+        await user.click(await screen.findByRole("tab", { name: "Control Center" }));
+
+        expect(screen.getByRole("tabpanel", { name: "Control Center" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Disable PuryFi" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Lock PuryFi" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Enable PuryFi" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Unlock PuryFi" })).toBeDisabled();
+    });
+
+    it("controls PuryFi from the control center tab", async () => {
+        setChasterHash({ mainToken: "main-token" });
+        fetchSessionMock.mockResolvedValue(
+            makeSession({
+                role: "keyholder",
+                is_online: true,
+                has_linked_plugin: true,
+            }),
+        );
+        controlPuryfiMock.mockResolvedValue({
+            action: "enable",
+            status: "success",
+            session: makeSession({
+                role: "keyholder",
+                is_online: true,
+                has_linked_plugin: true,
+            }),
+        });
+        const user = userEvent.setup();
+
+        render(<Session />);
+
+        await user.click(await screen.findByRole("tab", { name: "Control Center" }));
+        await user.click(screen.getByRole("button", { name: "Enable PuryFi" }));
+
+        await waitFor(() =>
+            expect(controlPuryfiMock).toHaveBeenCalledWith(
+                "main-token",
+                { action: "enable" },
+                expect.any(AbortSignal),
+            ),
+        );
+        expect(await screen.findByRole("status")).toHaveTextContent("PuryFi is now enabled.");
     });
 
     it("shows the executed and queued actions tab", async () => {

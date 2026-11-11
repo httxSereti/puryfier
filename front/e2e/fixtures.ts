@@ -130,6 +130,14 @@ export async function mockSessionApi(
             return;
         }
 
+        if (request.method() === "POST" && request.url().endsWith("/control")) {
+            const payload = request.postDataJSON() as { action: string };
+            await route.fulfill({
+                json: { action: payload.action, status: "success", session },
+            });
+            return;
+        }
+
         await route.fulfill({ json: session });
     });
 }

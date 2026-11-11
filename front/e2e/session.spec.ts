@@ -71,7 +71,7 @@ test.describe("session page", () => {
         await expect(page.getByRole("button", { name: "View WebSocket URL" })).toBeVisible();
     });
 
-    test("shows the Home, Automations, Actions and Settings tabs", async ({ page }) => {
+    test("shows the Home, Control Center, Automations, Actions and Settings tabs", async ({ page }) => {
         await mockRealtime(page);
         await mockSessionApi(page, makeSession({ role: "keyholder" }));
 
@@ -79,9 +79,35 @@ test.describe("session page", () => {
 
         await expect(page.getByText("Puryfi is not linked")).toBeVisible();
         await expect(page.getByRole("tab", { name: "Home" })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Control Center" })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Automations" })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Actions" })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Settings" })).toBeVisible();
+    });
+
+    test("controls PuryFi from the control center", async ({ page }) => {
+        await mockRealtime(page);
+        await mockSessionApi(
+            page,
+            makeSession({
+                role: "keyholder",
+                is_online: true,
+                has_linked_plugin: true,
+            }),
+        );
+
+        await page.goto(extensionUrl({ mainToken: MAIN_TOKEN }));
+
+        await page.getByRole("tab", { name: "Control Center" }).click();
+        await expect(
+            page.getByRole("tabpanel", { name: "Control Center" }),
+        ).toBeVisible();
+
+        await page.getByRole("button", { name: "Enable PuryFi" }).click();
+
+        await expect(page.getByRole("status")).toContainText(
+            "PuryFi is now enabled.",
+        );
     });
 
     test("explains how to open the extension without a token", async ({ page }) => {

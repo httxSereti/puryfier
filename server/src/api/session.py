@@ -7,16 +7,29 @@ from pymongo.errors import PyMongoError
 
 from api.deps import (
     get_chaster_gateway,
+    get_message_queue,
     get_puryfi_registry,
     get_session_repository,
 )
 from domain.entities import (
     ChasterExtensionConfigSchema,
     ChasterExtensionSessionSchema,
+    PuryfiControlRequestSchema,
+    PuryfiControlResultSchema,
     SessionPermissionsUpdateSchema,
 )
-from domain.errors import PermissionDeniedError, SessionNotFoundError
-from domain.ports import ChasterGateway, LockSessionRepository, PuryfiRegistry
+from domain.errors import (
+    PermissionDeniedError,
+    PuryfiControlError,
+    SessionNotFoundError,
+)
+from domain.ports import (
+    ChasterGateway,
+    LockSessionRepository,
+    MessageQueue,
+    PuryfiRegistry,
+)
+from domain.use_cases.puryfi_control import control_puryfi
 from domain.use_cases.session import (
     create_link_token,
     open_session,
@@ -76,6 +89,48 @@ async def update_session_permissions_endpoint(
         raise HTTPException(
             status_code=e.response.status_code,
             detail="Chaster rejected the configuration update",
+        ) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502, detail="Chaster API is unavailable"
+        ) from e
+    except (CollectionWasNotInitialized, PyMongoError, TypeError, ValueError) as e:
+        raise HTTPException(
+            status_code=500, detail="Internal server error"
+        ) from e
+
+
+@router.post(
+    "/{main_token}/control", response_model=PuryfiControlResultSchema
+)
+async def control_puryfi_endpoint(
+    main_token: str,
+    payload: PuryfiControlRequestSchema,
+    chaster: ChasterGateway = Depends(get_chaster_gateway),
+    sessions: LockSessionRepository = Depends(get_session_repository),
+    puryfi: PuryfiRegistry = Depends(get_puryfi_registry),
+    queue: MessageQueue = Depends(get_message_queue),
+):
+    """Enable, disable, lock or unlock PuryFi for this lock."""
+    try:
+        return await control_puryfi(
+            main_token,
+            payload,
+            chaster=chaster,
+            sessions=sessions,
+            puryfi=puryfi,
+            queue=queue,
+        )
+    except PermissionDeniedError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except SessionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except PuryfiControlError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=e.response.status_code,
+            detail="Chaster rejected the request",
         ) from e
     except httpx.HTTPError as e:
         raise HTTPException(

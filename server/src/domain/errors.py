@@ -13,6 +13,10 @@ class PermissionDeniedError(DomainError):
     """The Chaster role is not allowed to perform this action."""
 
 
+class PuryfiControlError(DomainError):
+    """A manual PuryFi command cannot be built or delivered."""
+
+
 class InvalidWebhookPayloadError(ValueError):
     """A webhook payload is missing the identity needed for idempotency."""
 

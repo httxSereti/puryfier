@@ -8,7 +8,7 @@ types, but the reverse must never happen.
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -161,6 +161,28 @@ class ChasterExtensionSessionSchema(BaseModel):
     # Emergency Puryfi lock password.
     # Cleartext only for the keyholder; null for every other role or if unset.
     lock_password: str | None = None
+
+
+class PuryfiControlRequestSchema(BaseModel):
+    """One manual PuryFi command sent from the extension Control Center."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    action: Literal["enable", "disable", "lock", "unlock"]
+    # Optional lock timer. ``None`` keeps PuryFi locked until it is unlocked.
+    timer_seconds: int | None = Field(default=None, ge=1, le=2_592_000)
+
+
+class PuryfiControlResultSchema(BaseModel):
+    """Outcome of a manual PuryFi command and the refreshed session state."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    action: Literal["enable", "disable", "lock", "unlock"]
+    # ``success`` means PuryFi acknowledged the command, ``queued`` means it
+    # was stored until the plugin reconnects.
+    status: Literal["success", "queued"]
+    session: ChasterExtensionSessionSchema
 
 
 @dataclass(slots=True)

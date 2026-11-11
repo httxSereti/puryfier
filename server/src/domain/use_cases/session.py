@@ -19,7 +19,7 @@ log = structlog.get_logger(__name__)
 cuid = cuid_wrapper()
 
 
-def _session_response(
+def session_response(
     session: LockSession,
     role: str,
     is_self_lock: bool,
@@ -49,7 +49,7 @@ def _session_response(
     )
 
 
-async def _fill_session_identity(
+async def fill_session_identity(
     session: LockSession,
     auth: ChasterSessionAuth,
     sessions: LockSessionRepository,
@@ -89,8 +89,8 @@ async def open_session(
         keyholder_id=auth.keyholder_id,
         wearer_id=auth.wearer_id,
     )
-    await _fill_session_identity(session, auth, sessions)
-    return _session_response(
+    await fill_session_identity(session, auth, sessions)
+    return session_response(
         session,
         auth.role,
         not auth.keyholder_id and bool(auth.wearer_id),
@@ -120,7 +120,7 @@ async def update_session_permissions(
     if session is None:
         raise SessionNotFoundError("Session not found")
 
-    await _fill_session_identity(session, auth, sessions)
+    await fill_session_identity(session, auth, sessions)
 
     config = session.config.model_copy(deep=True)
     is_self_lock = not auth.keyholder_id and bool(auth.wearer_id)
@@ -154,7 +154,7 @@ async def create_link_token(
     if session is None:
         raise SessionNotFoundError("Session not found")
 
-    await _fill_session_identity(session, auth, sessions)
+    await fill_session_identity(session, auth, sessions)
 
     if not session.link_token:
         token = cuid()

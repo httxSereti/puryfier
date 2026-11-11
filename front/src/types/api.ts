@@ -28,6 +28,8 @@ export type ChasterExtensionConfigSchema = components["schemas"]["ChasterExtensi
 export type ChasterExtensionConfigurationSchema =
     components["schemas"]["ChasterExtensionConfigurationSchema"];
 export type ChasterExtensionSessionSchema = components["schemas"]["ChasterExtensionSessionSchema"];
+export type PuryfiControlRequestSchema = components["schemas"]["PuryfiControlRequestSchema"];
+export type PuryfiControlResultSchema = components["schemas"]["PuryfiControlResultSchema"];
 export type PuryfiPermissionsSchema = components["schemas"]["PuryfiPermissionsSchema"];
 export type PuryfiSupportTierSchema = components["schemas"]["PuryfiSupportTierSchema"];
 export type QueuedActionSchema = components["schemas"]["QueuedActionSchema"];

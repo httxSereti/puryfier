@@ -1,6 +1,8 @@
 import type {
     ChasterExtensionConfigSchema,
     ChasterExtensionSessionSchema,
+    PuryfiControlRequestSchema,
+    PuryfiControlResultSchema,
     SessionPermissionsUpdateSchema,
 } from "@/types/api";
 
@@ -40,6 +42,20 @@ export async function createLinkToken(
     const { data } = await apiClient.post<ChasterExtensionSessionSchema>(
         `/api/session/${encodeURIComponent(mainToken)}/link-token`,
         undefined,
+        { signal },
+    );
+    return data;
+}
+
+/** Enable, disable, lock or unlock PuryFi from the Control Center. */
+export async function controlPuryfi(
+    mainToken: string,
+    payload: PuryfiControlRequestSchema,
+    signal?: AbortSignal,
+): Promise<PuryfiControlResultSchema> {
+    const { data } = await apiClient.post<PuryfiControlResultSchema>(
+        `/api/session/${encodeURIComponent(mainToken)}/control`,
+        payload,
         { signal },
     );
     return data;
