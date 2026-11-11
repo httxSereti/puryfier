@@ -952,6 +952,8 @@ class TestAutomationEngine:
             "chaster.toggle_freeze",
             "chaster.pillory",
             "chaster.set_timer_visibility",
+            "puryfi.set_wblist",
+            "puryfi.set_wblist_mode",
         } <= actions
 
     def test_event_rule_uses_puryfi_state_context(self):
@@ -1324,6 +1326,103 @@ class TestPuryfiLockAction:
             }
 
         asyncio.run(run())
+
+
+class TestPuryfiWblistActions:
+    def test_set_wblist_replaces_the_complete_configuration(self):
+        async def run():
+            session = LockSession(
+                session_id=SESSION_ID,
+                config=ChasterExtensionConfigSchema(),
+                link_token="token-1",
+            )
+            executor, _, queue = make_action_executor(session)
+            configuration = {
+                "mode": "blacklist",
+                "whitelist": [{"mode": "text", "value": "example.com"}],
+                "blacklist": [{"mode": "regex", "value": ".*porn.*"}],
+            }
+
+            result = await executor.execute(
+                [
+                    AutomationActionSchema(
+                        type="puryfi.set_wblist",
+                        params=configuration,
+                        on_failure="stop",
+                    )
+                ],
+                ActionContext(
+                    session=session,
+                    event_id="event-1",
+                    event_type="puryfi.connection.ready",
+                ),
+            )
+
+            assert result[0].status == "queued"
+            assert queue.messages == [
+                (
+                    "token-1",
+                    "setState",
+                    {
+                        "path": "wblistConfiguration",
+                        "value": configuration,
+                    },
+                )
+            ]
+
+        asyncio.run(run())
+
+    def test_set_wblist_mode_only_switches_the_mode(self):
+        async def run():
+            session = LockSession(
+                session_id=SESSION_ID,
+                config=ChasterExtensionConfigSchema(),
+                link_token="token-1",
+            )
+            executor, _, queue = make_action_executor(session)
+
+            result = await executor.execute(
+                [
+                    AutomationActionSchema(
+                        type="puryfi.set_wblist_mode",
+                        params={"mode": "blacklist"},
+                        on_failure="stop",
+                    )
+                ],
+                ActionContext(
+                    session=session,
+                    event_id="event-1",
+                    event_type="puryfi.connection.ready",
+                ),
+            )
+
+            assert result[0].status == "queued"
+            assert queue.messages == [
+                (
+                    "token-1",
+                    "setState",
+                    {
+                        "path": "wblistConfiguration.mode",
+                        "value": "blacklist",
+                    },
+                )
+            ]
+
+        asyncio.run(run())
+
+    @pytest.mark.parametrize(
+        "action",
+        [
+            {"type": "puryfi.set_wblist", "params": {"mode": "unknown"}},
+            {
+                "type": "puryfi.set_wblist_mode",
+                "params": {"mode": "unknown"},
+            },
+        ],
+    )
+    def test_invalid_wblist_actions_are_rejected(self, action):
+        with pytest.raises(ValueError):
+            AutomationActionSchema(**action)
 
 
 class TestChasterLockActions:

@@ -16,6 +16,8 @@ from domain.entities import (
     ChasterExtensionSessionSchema,
     PuryfiControlRequestSchema,
     PuryfiControlResultSchema,
+    PuryfiWblistConfigurationSchema,
+    PuryfiWblistResultSchema,
     SessionPermissionsUpdateSchema,
 )
 from domain.errors import (
@@ -29,7 +31,7 @@ from domain.ports import (
     MessageQueue,
     PuryfiRegistry,
 )
-from domain.use_cases.puryfi_control import control_puryfi
+from domain.use_cases.puryfi_control import control_puryfi, update_puryfi_wblist
 from domain.use_cases.session import (
     create_link_token,
     open_session,
@@ -114,6 +116,48 @@ async def control_puryfi_endpoint(
     """Enable, disable, lock or unlock PuryFi for this lock."""
     try:
         return await control_puryfi(
+            main_token,
+            payload,
+            chaster=chaster,
+            sessions=sessions,
+            puryfi=puryfi,
+            queue=queue,
+        )
+    except PermissionDeniedError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except SessionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except PuryfiControlError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=e.response.status_code,
+            detail="Chaster rejected the request",
+        ) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502, detail="Chaster API is unavailable"
+        ) from e
+    except (CollectionWasNotInitialized, PyMongoError, TypeError, ValueError) as e:
+        raise HTTPException(
+            status_code=500, detail="Internal server error"
+        ) from e
+
+
+@router.put(
+    "/{main_token}/wblist", response_model=PuryfiWblistResultSchema
+)
+async def update_puryfi_wblist_endpoint(
+    main_token: str,
+    payload: PuryfiWblistConfigurationSchema,
+    chaster: ChasterGateway = Depends(get_chaster_gateway),
+    sessions: LockSessionRepository = Depends(get_session_repository),
+    puryfi: PuryfiRegistry = Depends(get_puryfi_registry),
+    queue: MessageQueue = Depends(get_message_queue),
+):
+    """Replace PuryFi's whitelist/blacklist configuration for this lock."""
+    try:
+        return await update_puryfi_wblist(
             main_token,
             payload,
             chaster=chaster,

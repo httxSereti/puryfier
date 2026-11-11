@@ -6,7 +6,7 @@ import structlog
 
 from domain.ports import LockSessionRepository, MessageQueue, OutboundConnection
 from domain.use_cases.link_puryfi import link_puryfi
-from realtime.protocol import intents
+from realtime.protocol import intents, optional_intents
 
 log = structlog.get_logger(__name__)
 
@@ -97,6 +97,13 @@ async def drain_queued_messages(
                 try:
                     await connection.send_message(
                         "requestPluginIntents", {"intents": intents}
+                    )
+                    # Keep optional permissions separate: an older runtime may
+                    # reject the whitelist intents while still accepting the
+                    # required ones.
+                    await connection.send_message(
+                        "requestPluginIntents",
+                        {"intents": optional_intents},
                     )
                 except (ConnectionError, TimeoutError):
                     pass

@@ -343,6 +343,8 @@ async function main() {
       "readMediaProcesses",
       "readEnabledState",
       "readLockConfigurationState",
+      "readWBlistConfigurationState",
+      "writeWBlistConfigurationState",
     ],
     pendingIntents: [],
     configuration: null,
@@ -664,6 +666,209 @@ async function main() {
     assert(
       config.lock_configuration.timer_plus === true,
       "stored timer_plus must be true",
+    );
+  });
+
+  await test("getState wblistConfiguration retourne la configuration", async () => {
+    handler.state = makeState();
+    const response = await handler.handleMessage("contract-plugin", {
+      type: "getState",
+      payload: { path: "wblistConfiguration" },
+    });
+    assert(response.type === "ok", "response must be ok");
+    assert(
+      response.value?.mode === "whitelist",
+      `unexpected mode: ${JSON.stringify(response.value?.mode)}`,
+    );
+    assert(
+      Array.isArray(response.value?.whitelist) &&
+        Array.isArray(response.value?.blacklist),
+      "both lists must be returned",
+    );
+  });
+
+  await test("subscribeToState wblistConfiguration exige readWBlistConfigurationState", async () => {
+    handler.state = makeState();
+    handler.connections = [
+      {
+        plugin,
+        data: {
+          type: "open",
+          isReady: true,
+          isSubscribedToStaticMediaScans: false,
+          subscribedToState: new Set(),
+        },
+      },
+    ];
+    const originalIntents = plugin.intents;
+    plugin.intents = originalIntents.filter(
+      (intent) => intent !== "readWBlistConfigurationState",
+    );
+    try {
+      const denied = await handler.handleMessage("contract-plugin", {
+        type: "subscribeToState",
+        payload: { path: "wblistConfiguration" },
+      });
+      assert(
+        denied.type === "error" && denied.error === "missingPluginIntents",
+        "subscription must be denied without readWBlistConfigurationState",
+      );
+      assert(
+        !handler.connections[0].data.subscribedToState.has(
+          "wblistConfiguration",
+        ),
+        "denied path must not be subscribed",
+      );
+    } finally {
+      plugin.intents = originalIntents;
+    }
+
+    const allowed = await handler.handleMessage("contract-plugin", {
+      type: "subscribeToState",
+      payload: { path: "wblistConfiguration" },
+    });
+    assert(allowed.type === "ok", "subscription must be accepted");
+    assert(
+      handler.connections[0].data.subscribedToState.has(
+        "wblistConfiguration",
+      ),
+      "wblistConfiguration path must be subscribed",
+    );
+  });
+
+  await test("setState wblistConfiguration exige writeWBlistConfigurationState", async () => {
+    handler.state = makeState();
+    const value = {
+      mode: "whitelist",
+      whitelist: [{ mode: "text", value: "allowed" }],
+      blacklist: [],
+    };
+    const originalIntents = plugin.intents;
+    plugin.intents = originalIntents.filter(
+      (intent) => intent !== "writeWBlistConfigurationState",
+    );
+    try {
+      const denied = await handler.handleMessage("contract-plugin", {
+        type: "setState",
+        payload: { path: "wblistConfiguration", value },
+      });
+      assert(
+        denied.type === "error" && denied.error === "missingPluginIntents",
+        "setState must be denied without writeWBlistConfigurationState",
+      );
+      assert(
+        handler.state.wblistConfiguration.mode === "whitelist" &&
+          handler.state.wblistConfiguration.whitelist.length === 0,
+        "denied update must not change the state",
+      );
+    } finally {
+      plugin.intents = originalIntents;
+    }
+  });
+
+  await test("setState wblistConfiguration remplace toute la configuration", async () => {
+    handler.state = makeState();
+    handler.connections = [];
+    config.whiteblacklist_configuration = {
+      mode: 0,
+      white_list: [],
+      black_list: [],
+    };
+    const value = {
+      mode: "blacklist",
+      whitelist: [{ mode: "text", value: "example.com" }],
+      blacklist: [{ mode: "regex", value: ".*porn.*" }],
+    };
+
+    const response = await handler.handleMessage("contract-plugin", {
+      type: "setState",
+      payload: { path: "wblistConfiguration", value },
+    });
+
+    assert(response.type === "ok", "setState must succeed");
+    assert(
+      handler.state.wblistConfiguration.mode === "blacklist",
+      "mode must be replaced",
+    );
+    assert(
+      handler.state.wblistConfiguration.whitelist[0]?.value === "example.com",
+      "whitelist must be replaced",
+    );
+    assert(
+      handler.state.wblistConfiguration.blacklist[0]?.mode === "regex",
+      "blacklist regex mode must be stored",
+    );
+    assert(
+      config.whiteblacklist_configuration.mode === 1,
+      "stored mode must map blacklist to 1",
+    );
+    assert(
+      config.whiteblacklist_configuration.white_list[0]?.mode === 0 &&
+        config.whiteblacklist_configuration.black_list[0]?.mode === 1,
+      "stored entry modes must map text/regex to 0/1",
+    );
+  });
+
+  await test("setState wblistConfiguration.mode ne touche pas aux listes", async () => {
+    const initial = {
+      mode: "whitelist",
+      whitelist: [{ mode: "text", value: "example.com" }],
+      blacklist: [{ mode: "regex", value: ".*porn.*" }],
+    };
+    handler.state = makeState({ wblistConfiguration: initial });
+    handler.connections = [];
+    config.whiteblacklist_configuration = {
+      mode: 0,
+      white_list: [{ mode: 0, value: "example.com" }],
+      black_list: [{ mode: 1, value: ".*porn.*" }],
+    };
+
+    const response = await handler.handleMessage("contract-plugin", {
+      type: "setState",
+      payload: {
+        path: "wblistConfiguration.mode",
+        value: "blacklist",
+      },
+    });
+
+    assert(response.type === "ok", "setState must succeed");
+    assert(
+      handler.state.wblistConfiguration.mode === "blacklist",
+      "mode must be updated",
+    );
+    assert(
+      handler.state.wblistConfiguration.whitelist[0]?.value === "example.com" &&
+        handler.state.wblistConfiguration.blacklist[0]?.value === ".*porn.*",
+      "both lists must be preserved",
+    );
+    assert(
+      config.whiteblacklist_configuration.mode === 1,
+      "stored mode must map blacklist to 1",
+    );
+  });
+
+  await test("setState wblistConfiguration rejette une entrée vide", async () => {
+    handler.state = makeState();
+    handler.connections = [];
+    const response = await handler.handleMessage("contract-plugin", {
+      type: "setState",
+      payload: {
+        path: "wblistConfiguration",
+        value: {
+          mode: "blacklist",
+          whitelist: [],
+          blacklist: [{ mode: "text", value: "" }],
+        },
+      },
+    });
+
+    assert(
+      response.type === "error" && response.error === "invalidMessage",
+      `unexpected response: ${JSON.stringify(response)}`,
+    );
+    assert(
+      handler.state.wblistConfiguration.mode === "whitelist",
+      "invalid update must not change the state",
     );
   });
 

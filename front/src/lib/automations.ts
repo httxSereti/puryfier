@@ -108,6 +108,8 @@ const ACTION_LABELS: Record<string, string> = {
     "puryfi.disable": "disable PuryFi",
     "puryfi.set_lock": "set the PuryFi lock",
     "puryfi.enter_emergency_token": "enter the emergency PuryFi token",
+    "puryfi.set_wblist": "replace PuryFi's whitelist/blacklist configuration",
+    "puryfi.set_wblist_mode": "switch PuryFi's whitelist/blacklist mode",
     "chaster.add_time": "add time to the Chaster lock",
     "chaster.remove_time": "remove time from the Chaster lock",
     "chaster.freeze": "freeze the Chaster lock",
@@ -139,6 +141,8 @@ const ACTION_NAMES: Record<string, string> = {
     "puryfi.disable": "Disable PuryFi",
     "puryfi.set_lock": "Update PuryFi lock",
     "puryfi.enter_emergency_token": "Use emergency token",
+    "puryfi.set_wblist": "Set filters",
+    "puryfi.set_wblist_mode": "Filter mode",
     "chaster.add_time": "Add time",
     "chaster.remove_time": "Remove time",
     "chaster.freeze": "Freeze lock",
@@ -251,6 +255,19 @@ export function actionSummary(action: AutomationActionSchema): string {
     if (action.type === "chaster.log") {
         return `write a log${action.params?.title ? `: “${action.params.title}”` : ""}`;
     }
+    if (action.type === "puryfi.set_wblist") {
+        const mode = action.params?.mode === "blacklist" ? "blacklist" : "whitelist";
+        const whitelist = Array.isArray(action.params?.whitelist)
+            ? action.params.whitelist.length
+            : 0;
+        const blacklist = Array.isArray(action.params?.blacklist)
+            ? action.params.blacklist.length
+            : 0;
+        return `use ${mode} mode with ${whitelist} whitelist and ${blacklist} blacklist entries`;
+    }
+    if (action.type === "puryfi.set_wblist_mode") {
+        return `switch to ${action.params?.mode === "blacklist" ? "blacklist" : "whitelist"} mode`;
+    }
     return ACTION_LABELS[action.type] ?? action.type;
 }
 
@@ -273,6 +290,20 @@ export function queuedActionLabel(action: QueuedActionSchema): string {
         }
         if (path === "lockConfiguration") {
             return "Apply the PuryFi lock";
+        }
+        if (path === "wblistConfiguration") {
+            return "Update PuryFi filters";
+        }
+        if (path === "wblistConfiguration.mode") {
+            return action.payload?.value === "blacklist"
+                ? "Use the PuryFi blacklist"
+                : "Use the PuryFi whitelist";
+        }
+        if (path === "wblistConfiguration.whitelist") {
+            return "Update the PuryFi whitelist";
+        }
+        if (path === "wblistConfiguration.blacklist") {
+            return "Update the PuryFi blacklist";
         }
         return path ? `Update PuryFi state (${path})` : "Update PuryFi state";
     }

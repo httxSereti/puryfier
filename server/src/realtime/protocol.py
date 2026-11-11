@@ -22,10 +22,13 @@ intents = [
 ]
 
 # Requested as optional permissions so the session can display PuryFi's live
-# enabled/lock state without making the core handshake depend on them.
+# state and manage its whitelist/blacklist without making the core handshake
+# depend on them.
 optional_intents = [
     "readEnabledState",
     "readLockConfigurationState",
+    "readWBlistConfigurationState",
+    "writeWBlistConfigurationState",
 ]
 
 

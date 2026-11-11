@@ -12,7 +12,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from domain.entities import PuryfiObjectLabel
+from domain.entities import (
+    PuryfiObjectLabel,
+    PuryfiWblistConfigurationSchema,
+)
 
 AUTOMATION_SCHEMA_VERSION = 1
 
@@ -134,6 +137,8 @@ ACTION_TYPES = (
     "puryfi.unlock",
     "puryfi.set_lock",
     "puryfi.enter_emergency_token",
+    "puryfi.set_wblist",
+    "puryfi.set_wblist_mode",
     "chaster.add_time",
     "chaster.remove_time",
     "chaster.freeze",
@@ -241,6 +246,20 @@ class AutomationActionSchema(BaseModel):
             if not isinstance(token, str) or not token:
                 raise ValueError(
                     "puryfi.enter_emergency_token requires a token"
+                )
+        elif self.type == "puryfi.set_wblist":
+            try:
+                PuryfiWblistConfigurationSchema.model_validate(self.params)
+            except ValueError as exc:
+                raise ValueError(
+                    "puryfi.set_wblist requires a valid whitelist/blacklist "
+                    "configuration"
+                ) from exc
+        elif self.type == "puryfi.set_wblist_mode":
+            if self.params.get("mode") not in {"whitelist", "blacklist"}:
+                raise ValueError(
+                    "puryfi.set_wblist_mode requires mode to be "
+                    "'whitelist' or 'blacklist'"
                 )
         return self
 
@@ -538,6 +557,54 @@ def automation_catalog() -> AutomationCatalogSchema:
                 type="puryfi.disable",
                 label="Disable PuryFi",
                 description="Turns PuryFi off.",
+            ),
+            AutomationActionCatalogSchema(
+                type="puryfi.set_wblist",
+                label="Set the whitelist/blacklist configuration",
+                description=(
+                    "Replaces PuryFi's filter mode and both entry lists. "
+                    "Entries use text or regex matching."
+                ),
+                params=[
+                    AutomationActionParamCatalogSchema(
+                        key="mode",
+                        label="Filter mode",
+                        type="text",
+                        required=True,
+                        help="Either whitelist or blacklist.",
+                    ),
+                    AutomationActionParamCatalogSchema(
+                        key="whitelist",
+                        label="Whitelist entries",
+                        type="json",
+                        required=True,
+                        help="List of {mode, value} objects.",
+                    ),
+                    AutomationActionParamCatalogSchema(
+                        key="blacklist",
+                        label="Blacklist entries",
+                        type="json",
+                        required=True,
+                        help="List of {mode, value} objects.",
+                    ),
+                ],
+            ),
+            AutomationActionCatalogSchema(
+                type="puryfi.set_wblist_mode",
+                label="Switch the PuryFi filter mode",
+                description=(
+                    "Switches between whitelist and blacklist without "
+                    "changing the configured entries."
+                ),
+                params=[
+                    AutomationActionParamCatalogSchema(
+                        key="mode",
+                        label="Filter mode",
+                        type="text",
+                        required=True,
+                        help="Either whitelist or blacklist.",
+                    )
+                ],
             ),
             AutomationActionCatalogSchema(
                 type="chaster.add_time",

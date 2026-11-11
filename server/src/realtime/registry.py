@@ -134,6 +134,9 @@ class ConnectionManager:
                 payload["puryfi_enabled"] = enabled
             if has_lock is not None:
                 payload["puryfi_has_lock"] = has_lock
+            wblist = getattr(connection, "puryfi_wblist", None)
+            if wblist is not None:
+                payload["puryfi_wblist"] = wblist
 
         return payload
 

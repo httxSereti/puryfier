@@ -62,6 +62,11 @@ describe("usePuryfiRealtimeStatus", () => {
                 puryfi_support_tier: { level: 2, name: "Supporter" },
                 puryfi_enabled: true,
                 puryfi_has_lock: true,
+                puryfi_wblist: {
+                    mode: "blacklist",
+                    whitelist: [{ mode: "text", value: "example.com" }],
+                    blacklist: [{ mode: "regex", value: ".*porn.*" }],
+                },
             });
         });
 
@@ -74,6 +79,11 @@ describe("usePuryfiRealtimeStatus", () => {
                 puryfi_support_tier: { level: 2, name: "Supporter" },
                 puryfi_enabled: true,
                 puryfi_has_lock: true,
+                puryfi_wblist: {
+                    mode: "blacklist",
+                    whitelist: [{ mode: "text", value: "example.com" }],
+                    blacklist: [{ mode: "regex", value: ".*porn.*" }],
+                },
             }),
         );
 
@@ -90,6 +100,11 @@ describe("usePuryfiRealtimeStatus", () => {
             puryfi_support_tier: { level: 2, name: "Supporter" },
             puryfi_enabled: true,
             puryfi_has_lock: true,
+            puryfi_wblist: {
+                mode: "blacklist",
+                whitelist: [{ mode: "text", value: "example.com" }],
+                blacklist: [{ mode: "regex", value: ".*porn.*" }],
+            },
         });
     });
 

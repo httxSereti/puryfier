@@ -138,6 +138,16 @@ export async function mockSessionApi(
             return;
         }
 
+        if (request.method() === "PUT" && request.url().endsWith("/wblist")) {
+            await route.fulfill({
+                json: {
+                    status: "success",
+                    configuration: request.postDataJSON(),
+                },
+            });
+            return;
+        }
+
         await route.fulfill({ json: session });
     });
 }

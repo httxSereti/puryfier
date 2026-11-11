@@ -25,6 +25,11 @@ READY_PAYLOAD = {
     "instanceId": "test-instance",
 }
 
+WB_LIST_INTENTS = {
+    "readWBlistConfigurationState",
+    "writeWBlistConfigurationState",
+}
+
 
 class FakeWebSocket:
     def __init__(self):
@@ -548,6 +553,53 @@ class TestPendingIntents:
         run(scenario())
 
 
+    def test_optional_intents_fall_back_for_older_runtimes(self):
+        async def scenario():
+            connection, ws = make_connection()
+            task = asyncio.create_task(
+                connection._request_optional_intents(["readEnabledState"])
+            )
+
+            await wait_until(lambda: len(ws.sent) == 1)
+            first = ws.sent[0]
+            assert set(first["payload"]["intents"]) == set(OPTIONAL_INTENTS)
+            await connection.handle_message(
+                msgpack.packb(
+                    {
+                        "responseId": first["responseId"],
+                        "payload": {
+                            "type": "error",
+                            "error": "invalidMessage",
+                        },
+                    }
+                )
+            )
+
+            await wait_until(lambda: len(ws.sent) == 2)
+            second = ws.sent[1]
+            assert "readEnabledState" in second["payload"]["intents"]
+            assert not WB_LIST_INTENTS.intersection(
+                second["payload"]["intents"]
+            )
+            await connection.handle_message(
+                msgpack.packb(
+                    {
+                        "responseId": second["responseId"],
+                        "payload": {"type": "ok"},
+                    }
+                )
+            )
+
+            await asyncio.wait_for(task, 1)
+            assert "readEnabledState" in connection.granted_intents
+            assert not WB_LIST_INTENTS.intersection(
+                connection.granted_intents
+            )
+            await connection.stop()
+
+        run(scenario())
+
+
 class TestFailPending:
     def test_outstanding_futures_fail_on_connection_close(self):
         async def scenario():
@@ -870,6 +922,7 @@ class TestPuryfiProfile:
         puryfi_intents: list[str] | None = None,
         enabled_response: dict | None = None,
         lock_response: dict | None = None,
+        wblist_response: dict | None = None,
     ) -> list[dict]:
         """Answer the init RPCs until the scan subscription completes."""
         messages: list[dict] = []
@@ -897,6 +950,8 @@ class TestPuryfiProfile:
                 payload = enabled_response or {"type": "ok", "value": None}
             elif msg_type == "getState" and path == "lockConfiguration":
                 payload = lock_response or {"type": "ok", "value": None}
+            elif msg_type == "getState" and path == "wblistConfiguration":
+                payload = wblist_response or {"type": "ok", "value": None}
             else:
                 payload = {"type": "ok"}
 
@@ -997,6 +1052,83 @@ class TestPuryfiProfile:
             assert connection.puryfi_has_lock is True
             assert connection.session.puryfi_enabled is True
             assert connection.session.puryfi_has_lock is True
+            await connection.stop()
+
+        run(scenario())
+
+    def test_initialize_plugin_reads_the_optional_wblist(self):
+        async def scenario():
+            sessions = FakeSessions()
+            connection, ws = self._connection(sessions)
+            optional = [*REQUIRED_INTENTS, *OPTIONAL_INTENTS]
+            wblist = {
+                "mode": "blacklist",
+                "whitelist": [{"mode": "text", "value": "example.com"}],
+                "blacklist": [{"mode": "regex", "value": ".*porn.*"}],
+            }
+
+            initialized, messages = await asyncio.gather(
+                connection.initialize_plugin(),
+                self._answer_handshake(
+                    connection,
+                    ws,
+                    puryfi_intents=optional,
+                    user_response={"type": "ok", "value": None},
+                    username_response={"type": "error"},
+                    support_tier_response={"type": "error"},
+                    wblist_response={"type": "ok", "value": wblist},
+                ),
+            )
+
+            assert initialized is True
+            assert connection.puryfi_wblist == wblist
+            sent = [
+                (message["type"], message["payload"]) for message in messages
+            ]
+            assert (
+                "subscribeToState",
+                {"path": "wblistConfiguration"},
+            ) in sent
+            await connection.stop()
+
+        run(scenario())
+
+    def test_wblist_state_change_updates_the_cache(self):
+        async def scenario():
+            connection, _ = self._connection(FakeSessions())
+            connection.ready = True
+            wblist = {
+                "mode": "whitelist",
+                "whitelist": [{"mode": "text", "value": "allowed"}],
+                "blacklist": [],
+            }
+
+            await connection.handle_message(
+                msgpack.packb(
+                    {
+                        "type": "stateChange",
+                        "payload": {
+                            "path": "wblistConfiguration",
+                            "value": wblist,
+                        },
+                    }
+                )
+            )
+            await wait_until(lambda: connection.puryfi_wblist == wblist)
+
+            # Invalid payloads are ignored instead of crashing the socket.
+            await connection.handle_message(
+                msgpack.packb(
+                    {
+                        "type": "stateChange",
+                        "payload": {
+                            "path": "wblistConfiguration",
+                            "value": {"mode": "unknown"},
+                        },
+                    }
+                )
+            )
+            assert connection.puryfi_wblist == wblist
             await connection.stop()
 
         run(scenario())
@@ -1437,6 +1569,65 @@ class TestQueueFlushReadiness:
 
         run(scenario())
 
+    def test_late_optional_intent_grant_drains_the_wblist_command(self):
+        async def scenario():
+            connection, ws, queue = make_flush_connection(
+                [
+                    QueuedCommand(
+                        id="1",
+                        link_token="tok",
+                        msg_type="setState",
+                        payload={
+                            "path": "wblistConfiguration",
+                            "value": {
+                                "mode": "whitelist",
+                                "whitelist": [],
+                                "blacklist": [],
+                            },
+                        },
+                    )
+                ]
+            )
+            connection.ready = True
+            connection._handshake_completed = True
+            connection._intents_setup_done = True
+            connection.granted_intents = set(REQUIRED_INTENTS)
+            connection.intents_granted_event.set()
+
+            async def fake_refresh() -> None:
+                return None
+
+            connection.refresh_puryfi_state = fake_refresh
+
+            await connection.handle_message(
+                msgpack.packb(
+                    {
+                        "type": "intentsGrant",
+                        "payload": {
+                            "intents": [
+                                *REQUIRED_INTENTS,
+                                "writeWBlistConfigurationState",
+                            ]
+                        },
+                    }
+                )
+            )
+
+            await asyncio.wait_for(
+                answer_rpcs(connection, ws, [{"type": "ok"}]),
+                1,
+            )
+            for _ in range(100):
+                if not queue.messages:
+                    break
+                await asyncio.sleep(0.01)
+
+            assert queue.messages == []
+            assert [message["type"] for message in ws.sent] == ["setState"]
+            await connection.stop()
+
+        run(scenario())
+
     @pytest.mark.parametrize(
         "error_payload",
         [
@@ -1491,6 +1682,7 @@ class TestQueueFlushReadiness:
                     [
                         error_payload,
                         {"type": "ok"},
+                        {"type": "ok"},
                     ],
                 ),
             )
@@ -1500,7 +1692,12 @@ class TestQueueFlushReadiness:
             assert [message["type"] for message in ws.sent] == [
                 "setState",
                 "requestPluginIntents",
+                "requestPluginIntents",
             ]
+            required_requested = set(ws.sent[1]["payload"]["intents"])
+            assert required_requested == set(REQUIRED_INTENTS)
+            optional_requested = set(ws.sent[2]["payload"]["intents"])
+            assert optional_requested == set(OPTIONAL_INTENTS)
             await connection.stop()
 
         run(scenario())

@@ -16,6 +16,7 @@ import {
     WifiOff,
 } from "lucide-react";
 
+import PuryfiWblistEditor from "@/components/common/sessions/PuryfiWblistEditor";
 import ErrorAlert from "@/components/ui/error-alert";
 import NumberInput from "@/components/ui/number-input";
 import SectionCard from "@/components/ui/section-card";
@@ -417,6 +418,14 @@ export default function PuryfiControlCenter({
                     </div>
                 </SectionCard>
             </div>
+
+            <PuryfiWblistEditor
+                configuration={liveStatus?.puryfi_wblist ?? null}
+                canControl={canControl}
+                isLinked={isLinked}
+                isOnline={isOnline}
+                mainToken={mainToken}
+            />
         </div>
     );
 }

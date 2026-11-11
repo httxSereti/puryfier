@@ -11,7 +11,7 @@ from typing import Any
 import structlog
 
 from domain.automation_models import AutomationActionSchema
-from domain.entities import LockSession
+from domain.entities import LockSession, PuryfiWblistConfigurationSchema
 from domain.ports import (
     ChasterGateway,
     LockSessionRepository,
@@ -328,6 +328,42 @@ class ActionExecutor:
                 )
             commands.append(
                 ("enterLockEmergencyServerToken", {"emergencyServerToken": token})
+            )
+        elif action.type == "puryfi.set_wblist":
+            try:
+                configuration = (
+                    PuryfiWblistConfigurationSchema.model_validate(
+                        action.params
+                    )
+                )
+            except ValueError:
+                return ActionResult(
+                    type=action.type,
+                    status="failed",
+                    error="a valid whitelist/blacklist configuration is required",
+                )
+            commands.append(
+                (
+                    "setState",
+                    {
+                        "path": "wblistConfiguration",
+                        "value": configuration.model_dump(),
+                    },
+                )
+            )
+        elif action.type == "puryfi.set_wblist_mode":
+            mode = action.params.get("mode")
+            if mode not in {"whitelist", "blacklist"}:
+                return ActionResult(
+                    type=action.type,
+                    status="failed",
+                    error="mode must be whitelist or blacklist",
+                )
+            commands.append(
+                (
+                    "setState",
+                    {"path": "wblistConfiguration.mode", "value": mode},
+                )
             )
         else:
             return ActionResult(

@@ -284,6 +284,87 @@ describe("AutomationsSection", () => {
         });
     });
 
+    it("saves whitelist and blacklist actions", async () => {
+        const user = userEvent.setup();
+        render(<AutomationsSection configurationToken="config-token" />);
+
+        await screen.findByText("Lock on freeze");
+        await user.click(screen.getByRole("button", { name: "New automation" }));
+        await user.type(
+            screen.getByPlaceholderText("e.g. Eyes and Belly"),
+            "Filter changes",
+        );
+
+        await user.click(
+            screen.getByRole("checkbox", {
+                name: "Set PuryFi whitelist and blacklist",
+            }),
+        );
+        await user.selectOptions(
+            screen.getByLabelText("Filter mode"),
+            "blacklist",
+        );
+        await user.click(
+            screen.getByRole("button", { name: "Add whitelist entry" }),
+        );
+        await user.type(
+            screen.getByLabelText("Whitelist entry 1 value"),
+            "example.com",
+        );
+        await user.click(
+            screen.getByRole("button", { name: "Add blacklist entry" }),
+        );
+        await user.type(
+            screen.getByLabelText("Blacklist entry 1 value"),
+            ".*porn.*",
+        );
+        await user.selectOptions(
+            screen.getByLabelText("Blacklist entry 1 type"),
+            "regex",
+        );
+
+        await user.click(
+            screen.getByRole("checkbox", {
+                name: "Switch PuryFi whitelist or blacklist mode",
+            }),
+        );
+        await user.selectOptions(
+            screen.getByRole("combobox", { name: "PuryFi filter mode" }),
+            "blacklist",
+        );
+
+        await user.click(
+            screen.getByRole("button", { name: "Save automation" }),
+        );
+
+        await waitFor(() => {
+            expect(createAutomationMock).toHaveBeenCalledWith(
+                "config-token",
+                expect.objectContaining({
+                    name: "Filter changes",
+                    actions: expect.arrayContaining([
+                        expect.objectContaining({
+                            type: "puryfi.set_wblist",
+                            params: {
+                                mode: "blacklist",
+                                whitelist: [
+                                    { mode: "text", value: "example.com" },
+                                ],
+                                blacklist: [
+                                    { mode: "regex", value: ".*porn.*" },
+                                ],
+                            },
+                        }),
+                        expect.objectContaining({
+                            type: "puryfi.set_wblist_mode",
+                            params: { mode: "blacklist" },
+                        }),
+                    ]),
+                }),
+            );
+        });
+    });
+
     it("defaults media cooldowns to five seconds", async () => {
         const user = userEvent.setup();
         render(<AutomationsSection configurationToken="config-token" />);

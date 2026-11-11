@@ -3,6 +3,8 @@ import type {
     ChasterExtensionSessionSchema,
     PuryfiControlRequestSchema,
     PuryfiControlResultSchema,
+    PuryfiWblistConfigurationSchema,
+    PuryfiWblistResultSchema,
     SessionPermissionsUpdateSchema,
 } from "@/types/api";
 
@@ -42,6 +44,20 @@ export async function createLinkToken(
     const { data } = await apiClient.post<ChasterExtensionSessionSchema>(
         `/api/session/${encodeURIComponent(mainToken)}/link-token`,
         undefined,
+        { signal },
+    );
+    return data;
+}
+
+/** Replace PuryFi's whitelist/blacklist configuration from the Control Center. */
+export async function updatePuryfiWblist(
+    mainToken: string,
+    payload: PuryfiWblistConfigurationSchema,
+    signal?: AbortSignal,
+): Promise<PuryfiWblistResultSchema> {
+    const { data } = await apiClient.put<PuryfiWblistResultSchema>(
+        `/api/session/${encodeURIComponent(mainToken)}/wblist`,
+        payload,
         { signal },
     );
     return data;

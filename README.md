@@ -19,6 +19,8 @@
 - 🗄️ Archived automations are kept for 30 days after a lock ends.
 - 🟢 Live PuryFi connection, profile and state in the Chaster iframe.
 - 🎮 Control Center tab to enable, disable, lock or unlock PuryFi directly from the extension.
+- 🛡️ Live whitelist/blacklist editor with text and regex entries, applied through PuryFi.
+- 🤖 Automations can replace the filter configuration or switch between whitelist and blacklist.
 
 ## 🚀 Goals
 
@@ -258,7 +260,8 @@ choice is locked once the lock starts. For shared locks the keyholder can change
 wearer cannot.
 
 The extension main page has five tabs: **Home** (live connection and automation summary),
-**Control Center** (enable, disable, lock or unlock PuryFi, with an optional lock timer),
+**Control Center** (enable, disable, lock or unlock PuryFi, with an optional lock timer,
+plus a live whitelist/blacklist editor for text and regex entries),
 **Automations** (full rule list, editing and recent activity), **Actions** (executed
 actions and the current PuryFi queue, including queued commands waiting for the
 plugin to reconnect), and **Settings** (non-legacy permissions such as

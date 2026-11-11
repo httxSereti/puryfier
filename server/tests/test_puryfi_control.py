@@ -7,6 +7,8 @@ import time
 import pytest
 from test_extensions import make_chaster_response, make_self_lock_response
 
+from models.connection_manager import manager
+
 SESSION_ID = "control-session"
 KEYHOLDER_ID = "keyholder-1"
 WEARER_ID = "wearer-1"
@@ -352,6 +354,145 @@ class TestPuryfiControlValidation:
 
         response = client.post(
             "/api/session/main-token/control",
+            json=payload,
+        )
+
+        assert response.status_code == 422
+
+
+WB_LIST_PAYLOAD = {
+    "mode": "blacklist",
+    "whitelist": [{"mode": "text", "value": "https://example.com"}],
+    "blacklist": [{"mode": "regex", "value": ".*porn.*"}],
+}
+
+
+class TestPuryfiWblist:
+    def test_keyholder_replaces_the_whole_configuration(
+        self, client, seed_lock_configuration, mock_chaster_api, mongo_db
+    ):
+        seed_control_session(seed_lock_configuration)
+        mock_chaster_api(
+            make_chaster_response(role="keyholder", session_id=SESSION_ID)
+        )
+
+        response = client.put(
+            "/api/session/main-token/wblist",
+            json=WB_LIST_PAYLOAD,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "status": "queued",
+            "configuration": WB_LIST_PAYLOAD,
+        }
+
+        messages = queued_messages(mongo_db)
+        assert len(messages) == 1
+        assert messages[0]["msg_type"] == "setState"
+        assert messages[0]["payload"] == {
+            "path": "wblistConfiguration",
+            "value": WB_LIST_PAYLOAD,
+        }
+
+    def test_live_connection_acknowledges_the_update(
+        self, client, seed_lock_configuration, mock_chaster_api
+    ):
+        seed_control_session(seed_lock_configuration)
+        mock_chaster_api(
+            make_chaster_response(role="keyholder", session_id=SESSION_ID)
+        )
+
+        class FakeConnection:
+            ready = True
+            intents_granted = True
+
+            def __init__(self):
+                self.flush_calls = 0
+
+            async def flush_queue(self) -> bool:
+                self.flush_calls += 1
+                return True
+
+        connection = FakeConnection()
+        manager._connections["token-1"] = connection
+        try:
+            response = client.put(
+                "/api/session/main-token/wblist",
+                json=WB_LIST_PAYLOAD,
+            )
+        finally:
+            manager._connections.pop("token-1", None)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "success"
+        assert connection.flush_calls == 1
+
+    def test_wearer_is_denied_without_permission(
+        self, client, seed_lock_configuration, mock_chaster_api, mongo_db
+    ):
+        seed_control_session(
+            seed_lock_configuration,
+            config={"puryfi_permissions": {"wearer_can_control": False}},
+        )
+        mock_chaster_api(
+            make_chaster_response(role="wearer", session_id=SESSION_ID)
+        )
+
+        response = client.put(
+            "/api/session/main-token/wblist",
+            json=WB_LIST_PAYLOAD,
+        )
+
+        assert response.status_code == 403
+        assert queued_messages(mongo_db) == []
+
+    def test_missing_link_token_is_a_conflict(
+        self, client, seed_lock_configuration, mock_chaster_api
+    ):
+        seed_control_session(seed_lock_configuration, link_token=None)
+        mock_chaster_api(
+            make_chaster_response(role="keyholder", session_id=SESSION_ID)
+        )
+
+        response = client.put(
+            "/api/session/main-token/wblist",
+            json=WB_LIST_PAYLOAD,
+        )
+
+        assert response.status_code == 409
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"whitelist": [], "blacklist": []},
+            {"mode": "unknown", "whitelist": [], "blacklist": []},
+            {"mode": "whitelist"},
+            {"mode": "whitelist", "whitelist": [{"mode": "text"}]},
+            {
+                "mode": "whitelist",
+                "whitelist": [{"mode": "unknown", "value": "x"}],
+            },
+            {
+                "mode": "whitelist",
+                "whitelist": [{"mode": "text", "value": ""}],
+            },
+            {
+                "mode": "blacklist",
+                "blacklist": [{"mode": "text", "value": "x" * 1001}],
+            },
+        ],
+    )
+    def test_invalid_configurations_are_rejected(
+        self, client, seed_lock_configuration, mock_chaster_api, payload
+    ):
+        seed_control_session(seed_lock_configuration)
+        mock_chaster_api(
+            make_chaster_response(role="keyholder", session_id=SESSION_ID)
+        )
+
+        response = client.put(
+            "/api/session/main-token/wblist",
             json=payload,
         )
 

@@ -191,6 +191,8 @@ The configuration editor uses PuryFi's body-part artwork from
 | `puryfi.disable` | — |
 | `puryfi.set_lock` | `password`, optional timer fields |
 | `puryfi.enter_emergency_token` | `token` |
+| `puryfi.set_wblist` | `mode`, `whitelist`, `blacklist` (complete filter configuration) |
+| `puryfi.set_wblist_mode` | `mode` (`whitelist` or `blacklist`) |
 | `chaster.add_time` | `seconds` |
 | `chaster.remove_time` | `seconds` |
 | `chaster.freeze` | — |
@@ -205,6 +207,12 @@ and `chaster.set_timer_visibility` call Chaster's extension lock actions. They
 are useful for punishing a PuryFi disconnect, rolling a freeze with
 `toggle_freeze`, pillorying censored media, or hiding the remaining time while
 the lock is frozen.
+
+`puryfi.set_wblist` replaces the whole filter object, while
+`puryfi.set_wblist_mode` only changes `wblistConfiguration.mode` and leaves the
+configured entries untouched. Entries use `{ "mode": "text" | "regex", "value": "..." }`.
+Both actions use the durable PuryFi queue and require the
+`writeWBlistConfigurationState` permission.
 
 ---
 
@@ -250,6 +258,13 @@ The session **Control Center** uses the same permission. It sends `enable`, `dis
 reported as `queued` and delivered on the next connection. `lock` accepts an optional
 `timer_seconds`; it reuses the stored emergency password and generates one when none exists.
 
+The Control Center also exposes PuryFi's live **whitelist/blacklist** configuration. The editor
+shows the current mode and entries, lets the user add, edit or remove `text` / `regex` entries,
+and replaces the complete configuration with `setState` on `wblistConfiguration`. Editing is only
+available while PuryFi is online, linked, and has shared its live configuration, so an outdated
+form cannot overwrite the plugin's lists. The update uses the same durable queue: a live
+acknowledgement returns `success`, otherwise it returns `queued`.
+
 ---
 
 ## 6. Duplication and archive
@@ -283,6 +298,7 @@ reported as `queued` and delivered on the next connection. `lock` accepts an opt
 | POST | `/api/session/{main_token}/automations/{id}/duplicate` |
 | PUT | `/api/session/{main_token}/permissions` |
 | POST | `/api/session/{main_token}/control` |
+| PUT | `/api/session/{main_token}/wblist` |
 
 ---
 

@@ -87,6 +87,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/{main_token}/wblist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Puryfi Wblist Endpoint
+         * @description Replace PuryFi's whitelist/blacklist configuration for this lock.
+         */
+        put: operations["update_puryfi_wblist_endpoint_api_session__main_token__wblist_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/{main_token}/link-token": {
         parameters: {
             query?: never;
@@ -859,6 +879,46 @@ export interface components {
             name: string | null;
         };
         /**
+         * PuryfiWblistConfigurationSchema
+         * @description PuryFi's complete whitelist/blacklist configuration.
+         */
+        PuryfiWblistConfigurationSchema: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "whitelist" | "blacklist";
+            /** Whitelist */
+            whitelist: components["schemas"]["PuryfiWblistEntrySchema"][];
+            /** Blacklist */
+            blacklist: components["schemas"]["PuryfiWblistEntrySchema"][];
+        };
+        /**
+         * PuryfiWblistEntrySchema
+         * @description One whitelist or blacklist entry configured in PuryFi.
+         */
+        PuryfiWblistEntrySchema: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "text" | "regex";
+            /** Value */
+            value: string;
+        };
+        /**
+         * PuryfiWblistResultSchema
+         * @description Outcome of a manual whitelist/blacklist update.
+         */
+        PuryfiWblistResultSchema: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "success" | "queued";
+            configuration: components["schemas"]["PuryfiWblistConfigurationSchema"];
+        };
+        /**
          * QueuedActionSchema
          * @description One durable PuryFi command still waiting for delivery.
          */
@@ -1009,6 +1069,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PuryfiControlResultSchema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_puryfi_wblist_endpoint_api_session__main_token__wblist_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                main_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PuryfiWblistConfigurationSchema"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PuryfiWblistResultSchema"];
                 };
             };
             /** @description Validation Error */

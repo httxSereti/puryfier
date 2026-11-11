@@ -32,6 +32,10 @@ export type PuryfiControlRequestSchema = components["schemas"]["PuryfiControlReq
 export type PuryfiControlResultSchema = components["schemas"]["PuryfiControlResultSchema"];
 export type PuryfiPermissionsSchema = components["schemas"]["PuryfiPermissionsSchema"];
 export type PuryfiSupportTierSchema = components["schemas"]["PuryfiSupportTierSchema"];
+export type PuryfiWblistConfigurationSchema =
+    components["schemas"]["PuryfiWblistConfigurationSchema"];
+export type PuryfiWblistEntrySchema = components["schemas"]["PuryfiWblistEntrySchema"];
+export type PuryfiWblistResultSchema = components["schemas"]["PuryfiWblistResultSchema"];
 export type QueuedActionSchema = components["schemas"]["QueuedActionSchema"];
 export type SessionPermissionsUpdateSchema = components["schemas"]["SessionPermissionsUpdateSchema"];
 
@@ -49,4 +53,5 @@ export interface PuryfiRealtimeStatus {
     puryfi_support_tier: PuryfiSupportTierSchema | null;
     puryfi_enabled?: boolean | null;
     puryfi_has_lock?: boolean | null;
+    puryfi_wblist?: PuryfiWblistConfigurationSchema | null;
 }

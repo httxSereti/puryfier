@@ -179,6 +179,59 @@
         }
       }
     },
+    "/api/session/{main_token}/wblist": {
+      "put": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Update Puryfi Wblist Endpoint",
+        "description": "Replace PuryFi's whitelist/blacklist configuration for this lock.",
+        "operationId": "update_puryfi_wblist_endpoint_api_session__main_token__wblist_put",
+        "parameters": [
+          {
+            "name": "main_token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Main Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PuryfiWblistConfigurationSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuryfiWblistResultSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/{main_token}/link-token": {
       "post": {
         "tags": [
@@ -2376,6 +2429,89 @@
         },
         "type": "object",
         "title": "PuryfiSupportTierSchema"
+      },
+      "PuryfiWblistConfigurationSchema": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "whitelist",
+              "blacklist"
+            ],
+            "title": "Mode"
+          },
+          "whitelist": {
+            "items": {
+              "$ref": "#/components/schemas/PuryfiWblistEntrySchema"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Whitelist"
+          },
+          "blacklist": {
+            "items": {
+              "$ref": "#/components/schemas/PuryfiWblistEntrySchema"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Blacklist"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "whitelist",
+          "blacklist"
+        ],
+        "title": "PuryfiWblistConfigurationSchema",
+        "description": "PuryFi's complete whitelist/blacklist configuration."
+      },
+      "PuryfiWblistEntrySchema": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "text",
+              "regex"
+            ],
+            "title": "Mode"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "value"
+        ],
+        "title": "PuryfiWblistEntrySchema",
+        "description": "One whitelist or blacklist entry configured in PuryFi."
+      },
+      "PuryfiWblistResultSchema": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "queued"
+            ],
+            "title": "Status"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/PuryfiWblistConfigurationSchema"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "configuration"
+        ],
+        "title": "PuryfiWblistResultSchema",
+        "description": "Outcome of a manual whitelist/blacklist update."
       },
       "QueuedActionSchema": {
         "properties": {

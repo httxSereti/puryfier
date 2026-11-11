@@ -22,6 +22,7 @@ from domain.entities import (
     ChasterExtensionConfigSchema,
     LockSession,
     PuryfiSupportTierSchema,
+    PuryfiWblistConfigurationSchema,
 )
 from domain.ports import LockSessionRepository, MediaScanSink, MessageQueue
 from infra.logging import get_logger
@@ -43,6 +44,9 @@ log = get_logger(__name__)
 MIN_API_VERSION = (1, 0, 0)
 MAX_API_VERSION = (2, 0, 0)
 _SUPPORTED_API_VERSIONS = "[1.0.0, 2.0.0)"
+WB_LIST_INTENTS = frozenset(
+    {"readWBlistConfigurationState", "writeWBlistConfigurationState"}
+)
 
 
 def _parse_api_version(value: object) -> tuple[int, int, int] | None:
@@ -109,9 +113,15 @@ class Connection:
         self.granted_intents: set[str] = set()
         self.puryfi_enabled: bool | None = None
         self.puryfi_has_lock: bool | None = None
+        # Live whitelist/blacklist configuration, kept in memory only. PuryFi
+        # remains the source of truth; the session row does not store filters.
+        self.puryfi_wblist: dict[str, object] | None = None
 
         self.intents_granted_event = asyncio.Event()
         self._ready_handled = False
+        # State paths already accepted by PuryFi, so a refresh triggered by a
+        # late optional grant does not send duplicate subscriptions.
+        self._subscribed_state_paths: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         # Intent-gated setup (profile + media scan subscription) runs once,
         # either at the end of the bootstrap or when the grant arrives later.
@@ -477,7 +487,7 @@ class Connection:
 
         elif msg_type == "intentsGrant":
             granted = set(payload.get("intents", []))
-            previous = self.granted_intents
+            previous = set(self.granted_intents)
             removed = sorted(previous - granted)
             # Some PuryFi builds authorise requested intents without echoing
             # the complete list. Merge instead of replacing so the optimistic
@@ -494,15 +504,17 @@ class Connection:
                     removed_intents=revoked_lock_intents,
                 )
 
-            newly_optional = {
-                intent
-                for intent in optional_intents
-                if intent in granted and intent not in previous
+            optional_granted = {
+                intent for intent in optional_intents if intent in granted
             }
-            if newly_optional and self.ready and self._handshake_completed:
+            if optional_granted and self.ready and self._handshake_completed:
+                # Optional intents are requested optimistically, so a grant
+                # echo can arrive after they were already cached. Any actual
+                # optional grant may unblock a queued whitelist command, so
+                # refresh the state and drain instead of comparing sets.
                 self._spawn(
-                    self.refresh_puryfi_state(),
-                    name="puryfi-optional-state-refresh",
+                    self._on_optional_intents_granted(),
+                    name="puryfi-optional-intents",
                 )
 
             all_required_granted = all(
@@ -771,13 +783,40 @@ class Connection:
     async def _request_optional_intents(
         self, missing_optional: list[str]
     ) -> None:
-        """Ask for optional state permissions without failing the handshake."""
+        """Ask for optional state permissions without failing the handshake.
+
+        The whitelist intents are newer than the other optional permissions.
+        If an older runtime rejects the whole batch, retry without them so the
+        live enabled/lock state keeps working.
+        """
         if not missing_optional:
             return
 
+        requested = list(optional_intents)
+        if not await self._send_intents_request(requested):
+            fallback = [
+                intent
+                for intent in requested
+                if intent not in WB_LIST_INTENTS
+            ]
+            if not fallback:
+                return
+            requested = fallback
+            if not await self._send_intents_request(requested):
+                return
+
+        self._trust_requested_intents(requested)
+        log.info(
+            "connection.optional_intents_pending",
+            session_id=self.session.session_id,
+            optional_intents=requested,
+        )
+
+    async def _send_intents_request(self, requested: list[str]) -> bool:
+        """Request one batch of intents; return False when it was rejected."""
         try:
             res = await self.send_message(
-                "requestPluginIntents", {"intents": optional_intents}
+                "requestPluginIntents", {"intents": requested}
             )
         except asyncio.CancelledError:
             raise
@@ -787,7 +826,7 @@ class Connection:
                 session_id=self.session.session_id,
                 exc_info=True,
             )
-            return
+            return False
 
         if isinstance(res, dict) and res.get("type") == "error":
             log.warning(
@@ -795,14 +834,8 @@ class Connection:
                 session_id=self.session.session_id,
                 error=res.get("message"),
             )
-            return
-
-        self._trust_requested_intents(optional_intents)
-        log.info(
-            "connection.optional_intents_pending",
-            session_id=self.session.session_id,
-            optional_intents=missing_optional,
-        )
+            return False
+        return True
 
     async def _force_intent_grant(self) -> None:
         """Force PuryFi to flush pending intents through its storage listener.
@@ -852,6 +885,19 @@ class Connection:
         except Exception:
             log.exception(
                 "connection.intents_setup_failed",
+                session_id=self.session.session_id,
+            )
+
+    async def _on_optional_intents_granted(self) -> None:
+        """Refresh optional state, then drain commands newly unblocked."""
+        try:
+            await self.refresh_puryfi_state()
+            await self.flush_queue()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception(
+                "connection.optional_intents_setup_failed",
                 session_id=self.session.session_id,
             )
 
@@ -996,6 +1042,13 @@ class Connection:
             paths.append("enabled")
         if "readLockConfigurationState" in self.granted_intents:
             paths.append("lockConfiguration")
+        if "readWBlistConfigurationState" in self.granted_intents:
+            paths.append("wblistConfiguration")
+        paths = [
+            path for path in paths if path not in self._subscribed_state_paths
+        ]
+        if not paths:
+            return
 
         try:
             responses = await self.send_messages(
@@ -1013,6 +1066,9 @@ class Connection:
             return
 
         for path, res in zip(paths, responses, strict=False):
+            if isinstance(res, dict) and res.get("type") == "ok":
+                self._subscribed_state_paths.add(path)
+                continue
             if isinstance(res, dict) and res.get("type") == "error":
                 error_code = res.get("error")
                 if error_code == "missingPluginIntents":
@@ -1087,6 +1143,12 @@ class Connection:
                         if has_lock
                         else EVENT_PURYFI_UNLOCKED
                     )
+
+        if "readWBlistConfigurationState" in self.granted_intents:
+            ok, value = await self._read_state_result("wblistConfiguration")
+            if ok and self._apply_wblist_configuration(value):
+                # Filters are live-only: nothing to persist in the session row.
+                changed = True
 
         if updates:
             # State is persisted so the next connection can compare against the
@@ -1182,18 +1244,36 @@ class Connection:
             if (
                 self.puryfi_enabled is not None
                 and self.puryfi_has_lock is not None
+                and (
+                    "readWBlistConfigurationState"
+                    not in self.granted_intents
+                    or self.puryfi_wblist is not None
+                )
             ):
                 return
             try:
                 await self.send_message(
-                    "requestPluginIntents",
-                    {"intents": [*intents, *optional_intents]},
+                    "requestPluginIntents", {"intents": intents}
                 )
+            except (ConnectionError, TimeoutError):
+                return
+            # Request optional permissions separately so an older runtime
+            # that does not know the whitelist intents can still grant the
+            # live enabled/lock state.
+            await self._request_optional_intents(optional_intents)
+            try:
                 await self.refresh_puryfi_state()
             except (ConnectionError, TimeoutError):
                 return
 
-        if self.puryfi_enabled is None or self.puryfi_has_lock is None:
+        if (
+            self.puryfi_enabled is None
+            or self.puryfi_has_lock is None
+            or (
+                "readWBlistConfigurationState" in self.granted_intents
+                and self.puryfi_wblist is None
+            )
+        ):
             log.warning(
                 "connection.puryfi_state_unavailable",
                 session_id=self.session.session_id,
@@ -1211,8 +1291,34 @@ class Connection:
             name="puryfi-state-retry",
         )
 
+    def _apply_wblist_configuration(self, value: object) -> bool:
+        """Validate and cache a whitelist/blacklist configuration.
+
+        Returns True when the cached value changed. Invalid payloads are
+        ignored so a malformed runtime message cannot break the socket.
+        """
+        if not isinstance(value, dict):
+            return False
+
+        try:
+            configuration = PuryfiWblistConfigurationSchema.model_validate(
+                value
+            ).model_dump()
+        except (TypeError, ValueError):
+            log.warning(
+                "connection.puryfi_wblist_invalid",
+                session_id=getattr(self.session, "session_id", None),
+            )
+            return False
+
+        if configuration == self.puryfi_wblist:
+            return False
+
+        self.puryfi_wblist = configuration
+        return True
+
     def _handle_puryfi_state_change(self, payload: dict) -> list[str]:
-        """Update the cached enabled/lock state reported by PuryFi.
+        """Update the cached PuryFi state reported by the plugin.
 
         Returns the specific events for every value that actually changed, so
         the same protocol message can feed the automation engine.
@@ -1221,6 +1327,7 @@ class Connection:
         value = payload.get("value")
         events: list[str] = []
         updates: dict[str, object] = {}
+        changed = False
 
         if path == "enabled" and isinstance(value, bool):
             if value != self.puryfi_enabled:
@@ -1230,6 +1337,7 @@ class Connection:
                 events.append(
                     EVENT_PURYFI_ENABLED if value else EVENT_PURYFI_DISABLED
                 )
+                changed = True
                 if (
                     not value
                     and getattr(self.session, "chaster_frozen", False)
@@ -1249,8 +1357,11 @@ class Connection:
                 events.append(
                     EVENT_PURYFI_LOCKED if has_lock else EVENT_PURYFI_UNLOCKED
                 )
+                changed = True
+        elif path == "wblistConfiguration":
+            changed = self._apply_wblist_configuration(value)
 
-        if events:
+        if changed:
             if updates:
                 self._spawn(
                     self._persist_profile(updates),

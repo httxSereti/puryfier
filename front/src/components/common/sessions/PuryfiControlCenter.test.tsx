@@ -9,6 +9,7 @@ import type { PuryfiRealtimeStatus } from "@/types/api";
 
 vi.mock("@/lib/http/session", () => ({
     controlPuryfi: vi.fn(),
+    updatePuryfiWblist: vi.fn(),
 }));
 
 const controlPuryfiMock = vi.mocked(controlPuryfi);

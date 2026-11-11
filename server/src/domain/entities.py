@@ -163,6 +163,37 @@ class ChasterExtensionSessionSchema(BaseModel):
     lock_password: str | None = None
 
 
+class PuryfiWblistEntrySchema(BaseModel):
+    """One whitelist or blacklist entry configured in PuryFi."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    mode: Literal["text", "regex"]
+    # PuryFi rejects empty blacklist values and caps entries at 1000 chars.
+    value: str = Field(min_length=1, max_length=1000)
+
+
+class PuryfiWblistConfigurationSchema(BaseModel):
+    """PuryFi's complete whitelist/blacklist configuration."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    mode: Literal["whitelist", "blacklist"]
+    whitelist: list[PuryfiWblistEntrySchema] = Field(max_length=1000)
+    blacklist: list[PuryfiWblistEntrySchema] = Field(max_length=1000)
+
+
+class PuryfiWblistResultSchema(BaseModel):
+    """Outcome of a manual whitelist/blacklist update."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    # ``success`` means PuryFi acknowledged the command, ``queued`` means it
+    # was stored until the plugin reconnects.
+    status: Literal["success", "queued"]
+    configuration: PuryfiWblistConfigurationSchema
+
+
 class PuryfiControlRequestSchema(BaseModel):
     """One manual PuryFi command sent from the extension Control Center."""
 

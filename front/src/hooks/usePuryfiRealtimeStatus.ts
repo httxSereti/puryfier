@@ -65,6 +65,7 @@ export function usePuryfiRealtimeStatus(
                             puryfi_support_tier: frame.puryfi_support_tier ?? null,
                             puryfi_enabled: frame.puryfi_enabled ?? null,
                             puryfi_has_lock: frame.puryfi_has_lock ?? null,
+                            puryfi_wblist: frame.puryfi_wblist ?? null,
                         });
                     }
                 } catch {

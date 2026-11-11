@@ -34,10 +34,17 @@ READY_PAYLOAD = {
 
 PROFILE_USERNAME = "test-user"
 PROFILE_SUPPORT_TIER = {"level": 3, "name": "Supporter"}
+WB_LIST = {
+    "mode": "blacklist",
+    "whitelist": [{"mode": "text", "value": "example.com"}],
+    "blacklist": [{"mode": "regex", "value": ".*porn.*"}],
+}
 
 
 def state_response(message: dict) -> dict:
     path = message["payload"].get("path")
+    if path == "wblistConfiguration":
+        return {"type": "ok", "value": WB_LIST}
     if path == "user":
         return {
             "type": "ok",
@@ -87,6 +94,7 @@ def answer_handshake(
     has_lock: bool = True,
 ) -> None:
     """Answer the server's init RPCs so the plugin becomes fully ready."""
+    granted = granted_intents or INTENTS
     for _ in range(50):
         message = msgpack.unpackb(puryfi.receive_bytes())
         if "type" not in message:
@@ -100,7 +108,7 @@ def answer_handshake(
                     message,
                     {
                         "type": "ok",
-                        "intents": granted_intents or INTENTS,
+                        "intents": granted,
                     },
                 )
             )
@@ -118,6 +126,17 @@ def answer_handshake(
                     },
                 )
             )
+        elif msg_type == "getState" and path == "wblistConfiguration":
+            payload = (
+                {"type": "ok", "value": WB_LIST}
+                if "readWBlistConfigurationState" in granted
+                else {
+                    "type": "error",
+                    "error": "missingPluginIntents",
+                    "message": "intents required",
+                }
+            )
+            puryfi.send_bytes(rpc_response(message, payload))
         elif msg_type == "getState":
             puryfi.send_bytes(rpc_response(message, state_response(message)))
         else:
@@ -586,6 +605,7 @@ class TestRealtimeStatus:
                         *INTENTS,
                         "readEnabledState",
                         "readLockConfigurationState",
+                        "readWBlistConfigurationState",
                     ],
                     puryfi_enabled=True,
                     has_lock=True,
@@ -593,13 +613,17 @@ class TestRealtimeStatus:
 
                 frame = watcher.receive_json()
                 for _ in range(10):
-                    if "puryfi_enabled" in frame:
+                    if (
+                        "puryfi_enabled" in frame
+                        and "puryfi_wblist" in frame
+                    ):
                         break
                     frame = watcher.receive_json()
 
                 assert frame["puryfi_username"] == PROFILE_USERNAME
                 assert frame["puryfi_enabled"] is True
                 assert frame["puryfi_has_lock"] is True
+                assert frame["puryfi_wblist"] == WB_LIST
 
                 puryfi.close()
 

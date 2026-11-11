@@ -11,6 +11,7 @@ import {
     Gauge,
     Gavel,
     Image as ImageIcon,
+    ListFilter,
     LoaderCircle,
     LockKeyhole,
     LogIn,
@@ -36,6 +37,7 @@ import {
     Zap,
 } from "lucide-react";
 
+import WblistConfigurationFields from "@/components/common/puryfi/WblistConfigurationFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import NumberInput from "@/components/ui/number-input";
@@ -48,6 +50,11 @@ import {
 } from "@/lib/automations";
 import type { AutomationSource } from "@/lib/automations";
 import { cn } from "@/lib/utils";
+import {
+    emptyWblistConfiguration,
+    normalizeWblistConfiguration,
+    validateWblistConfiguration,
+} from "@/lib/wblist";
 import type {
     AutomationActionSchema,
     AutomationConditionSchema,
@@ -55,6 +62,8 @@ import type {
     AutomationLabelCatalogSchema,
     AutomationSchema,
     AutomationTriggerSchema,
+    PuryfiWblistConfigurationSchema,
+    PuryfiWblistEntrySchema,
 } from "@/types/api";
 
 interface AutomationEditorProps {
@@ -99,6 +108,10 @@ interface EditorState {
     removeTimeSeconds: number;
     writeLog: boolean;
     logTitle: string;
+    configureWblist: boolean;
+    wblistConfiguration: PuryfiWblistConfigurationSchema;
+    switchWblistMode: boolean;
+    wblistMode: PuryfiWblistConfigurationSchema["mode"];
     // Conditions that are not edited by the simple form (for example
     // chaster_frozen) are preserved on save.
     extraConditions: AutomationConditionSchema[];
@@ -116,7 +129,9 @@ type ActionKey =
     | "timerVisibility"
     | "addTime"
     | "removeTime"
-    | "writeLog";
+    | "writeLog"
+    | "configureWblist"
+    | "switchWblistMode";
 
 interface EventMeta {
     value: string;
@@ -187,6 +202,10 @@ const DEFAULT_STATE: EditorState = {
     removeTimeSeconds: 120,
     writeLog: false,
     logTitle: "Automation triggered",
+    configureWblist: false,
+    wblistConfiguration: emptyWblistConfiguration(),
+    switchWblistMode: false,
+    wblistMode: "whitelist",
     extraConditions: [],
 };
 
@@ -327,6 +346,22 @@ const ACTION_GROUPS: ActionGroupMeta[] = [
                 description: "Turn PuryFi off for this session.",
                 icon: PowerOff,
             },
+            {
+                key: "configureWblist",
+                type: "puryfi.set_wblist",
+                title: "Set filters",
+                ariaLabel: "Set PuryFi whitelist and blacklist",
+                description: "Replace both filter lists and the active mode.",
+                icon: ListFilter,
+            },
+            {
+                key: "switchWblistMode",
+                type: "puryfi.set_wblist_mode",
+                title: "Filter mode",
+                ariaLabel: "Switch PuryFi whitelist or blacklist mode",
+                description: "Choose the active whitelist or blacklist.",
+                icon: ShieldCheck,
+            },
         ],
     },
     {
@@ -438,6 +473,38 @@ function conditionValue(
     )?.value;
 }
 
+function wblistFromAction(
+    action: AutomationActionSchema | undefined,
+): PuryfiWblistConfigurationSchema {
+    if (!action) return emptyWblistConfiguration();
+
+    const params = action.params ?? {};
+    const mode = params.mode === "blacklist" ? "blacklist" : "whitelist";
+    const parseEntries = (value: unknown): PuryfiWblistEntrySchema[] => {
+        if (!Array.isArray(value)) return [];
+        return value.flatMap((entry) => {
+            if (!entry || typeof entry !== "object") return [];
+            const candidate = entry as {
+                mode?: unknown;
+                value?: unknown;
+            };
+            if (typeof candidate.value !== "string") return [];
+            return [
+                {
+                    mode: candidate.mode === "regex" ? "regex" : "text",
+                    value: candidate.value,
+                },
+            ];
+        });
+    };
+
+    return normalizeWblistConfiguration({
+        mode,
+        whitelist: parseEntries(params.whitelist),
+        blacklist: parseEntries(params.blacklist),
+    });
+}
+
 function stateFromInitial(
     initial: AutomationSchema | AutomationCreateSchema | null | undefined,
 ): EditorState {
@@ -464,6 +531,12 @@ function stateFromInitial(
     );
     const log = initial.actions.find(
         (action) => action.type === "chaster.log",
+    );
+    const wblist = initial.actions.find(
+        (action) => action.type === "puryfi.set_wblist",
+    );
+    const wblistMode = initial.actions.find(
+        (action) => action.type === "puryfi.set_wblist_mode",
     );
 
     return {
@@ -510,6 +583,13 @@ function stateFromInitial(
         removeTimeSeconds: Number(removeTime?.params?.seconds ?? 120),
         writeLog: Boolean(log),
         logTitle: String(log?.params?.title ?? "Automation triggered"),
+        configureWblist: Boolean(wblist),
+        wblistConfiguration: wblistFromAction(wblist),
+        switchWblistMode: Boolean(wblistMode),
+        wblistMode:
+            wblistMode?.params?.mode === "blacklist"
+                ? "blacklist"
+                : "whitelist",
         extraConditions: (trigger.conditions ?? []).filter(
             (condition) =>
                 condition.field !== "labels" &&
@@ -531,6 +611,20 @@ function buildActions(state: EditorState): AutomationActionSchema[] {
     }
     if (state.disablePuryfi) {
         actions.push({ type: "puryfi.disable", params: {}, on_failure: "stop" });
+    }
+    if (state.configureWblist) {
+        actions.push({
+            type: "puryfi.set_wblist",
+            params: { ...state.wblistConfiguration },
+            on_failure: "stop",
+        });
+    }
+    if (state.switchWblistMode) {
+        actions.push({
+            type: "puryfi.set_wblist_mode",
+            params: { mode: state.wblistMode },
+            on_failure: "stop",
+        });
     }
     if (state.freezeChaster) {
         actions.push({ type: "chaster.freeze", params: {}, on_failure: "stop" });
@@ -740,6 +834,8 @@ export default function AutomationEditor({
             addTime: false,
             removeTime: false,
             writeLog: false,
+            configureWblist: false,
+            switchWblistMode: false,
         };
         if (nextEvent === "chaster.lock.unfrozen") {
             Object.assign(defaults, { unlockPuryfi: true, disablePuryfi: true });
@@ -781,6 +877,19 @@ export default function AutomationEditor({
                 .getElementById("automation-actions")
                 ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
             return;
+        }
+
+        if (state.configureWblist) {
+            const wblistError = validateWblistConfiguration(
+                state.wblistConfiguration,
+            );
+            if (wblistError) {
+                setError(`Whitelist/blacklist: ${wblistError}`);
+                document
+                    .getElementById("automation-actions")
+                    ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                return;
+            }
         }
 
         setError(null);
@@ -1335,7 +1444,9 @@ export default function AutomationEditor({
                                 state.timerVisibility ||
                                 state.addTime ||
                                 state.removeTime ||
-                                state.writeLog ? (
+                                state.writeLog ||
+                                state.configureWblist ||
+                                state.switchWblistMode ? (
                                     <div className="space-y-2 rounded-xl border border-white/[0.05] bg-black/15 p-3">
                                         <div className="flex items-center gap-2">
                                             <ShieldCheck className="size-3.5 text-cyan-300" />
@@ -1510,6 +1621,64 @@ export default function AutomationEditor({
                                                     placeholder="Log title"
                                                     className="h-10 rounded-xl border-white/10 bg-[#0F0E16] text-white placeholder:text-slate-600 focus-visible:border-cyan-400/50 focus-visible:ring-4 focus-visible:ring-cyan-400/10"
                                                 />
+                                            </OptionPanel>
+                                        ) : null}
+
+                                        {state.configureWblist ? (
+                                            <OptionPanel
+                                                icon={ListFilter}
+                                                title="Whitelist / blacklist"
+                                            >
+                                                <WblistConfigurationFields
+                                                    value={
+                                                        state.wblistConfiguration
+                                                    }
+                                                    onChange={(value) =>
+                                                        update(
+                                                            "wblistConfiguration",
+                                                            value,
+                                                        )
+                                                    }
+                                                    idPrefix="automation-wblist"
+                                                />
+                                            </OptionPanel>
+                                        ) : null}
+
+                                        {state.switchWblistMode ? (
+                                            <OptionPanel
+                                                icon={ShieldCheck}
+                                                title="Filter mode"
+                                            >
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="text-[11px] text-slate-400">
+                                                        Use
+                                                    </span>
+                                                    <select
+                                                        aria-label="PuryFi filter mode"
+                                                        value={state.wblistMode}
+                                                        onChange={(event) =>
+                                                            update(
+                                                                "wblistMode",
+                                                                event.target
+                                                                    .value ===
+                                                                    "blacklist"
+                                                                    ? "blacklist"
+                                                                    : "whitelist",
+                                                            )
+                                                        }
+                                                        className="h-9 rounded-lg border border-white/10 bg-[#0F0E16] px-3 text-xs text-white outline-none focus:border-cyan-400/50"
+                                                    >
+                                                        <option value="whitelist">
+                                                            Whitelist
+                                                        </option>
+                                                        <option value="blacklist">
+                                                            Blacklist
+                                                        </option>
+                                                    </select>
+                                                    <span className="text-[11px] text-slate-500">
+                                                        mode.
+                                                    </span>
+                                                </div>
                                             </OptionPanel>
                                         ) : null}
                                     </div>

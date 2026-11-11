@@ -20,6 +20,7 @@ vi.mock("@/lib/http/session", () => ({
     fetchSession: vi.fn(),
     createLinkToken: vi.fn(),
     controlPuryfi: vi.fn(),
+    updatePuryfiWblist: vi.fn(),
     updateSessionPermissions: vi.fn(),
 }));
 
