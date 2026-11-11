@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { Cog, House, LockKeyhole, Sparkles } from "lucide-react";
+import { Cog, History, House, LockKeyhole, Sparkles } from "lucide-react";
 
+import AutomationActionLog from "@/components/common/automations/AutomationActionLog";
 import AutomationsSection from "@/components/common/automations/AutomationsSection";
 import MotdCard from "@/components/common/cards/MotdCard";
 import PageHeader from "@/components/common/layout/PageHeader";
@@ -23,11 +24,12 @@ import type {
     ChasterExtensionSessionSchema,
 } from "@/types/api";
 
-type SessionTab = "home" | "automations" | "settings";
+type SessionTab = "home" | "automations" | "actions" | "settings";
 
 const TABS: TabItem[] = [
     { value: "home", label: "Home", icon: <House /> },
     { value: "automations", label: "Automations", icon: <Sparkles /> },
+    { value: "actions", label: "Actions", icon: <History /> },
     { value: "settings", label: "Settings", icon: <Cog />, align: "end" },
 ];
 
@@ -113,6 +115,7 @@ export default function Session() {
                             if (
                                 value === "home" ||
                                 value === "automations" ||
+                                value === "actions" ||
                                 value === "settings"
                             ) {
                                 setActiveTab(value);
@@ -153,6 +156,12 @@ export default function Session() {
                                     )
                                 }
                             />
+                        </div>
+                    ) : null}
+
+                    {activeTab === "actions" && mainToken ? (
+                        <div role="tabpanel" aria-label="Actions">
+                            <AutomationActionLog mainToken={mainToken} />
                         </div>
                     ) : null}
 

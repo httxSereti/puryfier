@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -506,6 +507,15 @@ class TestAutomationApi:
             "setState",
             "setState",
         ]
+        execution = mongo_db["automation_executions"].find_one(
+            {"event_type": "chaster.session.joined"}
+        )
+        assert execution is not None
+        assert execution["status"] == "queued"
+        assert [action["status"] for action in execution["actions"]] == [
+            "queued",
+            "queued",
+        ]
 
     def test_session_left_webhook_runs_automation(
         self, client, seed_lock_configuration, mock_chaster_api, mongo_db
@@ -560,7 +570,13 @@ class TestAutomationApi:
             {"event_type": "chaster.session.left"}
         )
         assert execution is not None
-        assert execution["status"] == "success"
+        # No PuryFi socket is connected in this test: both commands stay in the
+        # durable queue and must not be reported as already executed.
+        assert execution["status"] == "queued"
+        assert [action["status"] for action in execution["actions"]] == [
+            "queued",
+            "queued",
+        ]
         assert [action["type"] for action in execution["actions"]] == [
             "puryfi.unlock",
             "puryfi.disable",
@@ -692,25 +708,161 @@ class FakeExecutionRepository:
 
 
 class FakeActions:
-    def __init__(self, *, fail: bool = False):
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        statuses: list[str] | None = None,
+    ):
         self.calls: list[list[AutomationActionSchema]] = []
         self.fail = fail
+        self.statuses = statuses
 
     async def execute(self, actions, context):
         self.calls.append(actions)
-        return [
-            ActionResult(
-                type=action.type,
-                status="failed" if self.fail else "success",
-                error="Chaster rejected the time penalty" if self.fail else None,
+        results: list[ActionResult] = []
+        for index, action in enumerate(actions):
+            if self.statuses is not None:
+                status = self.statuses[index]
+            else:
+                status = "failed" if self.fail else "success"
+            results.append(
+                ActionResult(
+                    type=action.type,
+                    status=status,
+                    error=(
+                        "Chaster rejected the time penalty"
+                        if status == "failed"
+                        else None
+                    ),
+                )
             )
-            for action in actions
+        return results
+
+
+class TestAutomationActivity:
+    def _seed_queue(self, mongo_db, *, secret: str = "super-secret") -> None:
+        mongo_db["queued_messages"].insert_one(
+            {
+                "link_token": "token-1",
+                "msg_type": "setState",
+                "payload": {
+                    "path": "lockConfiguration",
+                    "value": {
+                        "password": {"secret": secret},
+                        "timer": None,
+                        "timerPlus": None,
+                    },
+                },
+                "created_at": datetime.now(UTC),
+            }
+        )
+
+    def _seed_execution(
+        self, mongo_db, *, event_id: str = "exec-1", status: str = "queued"
+    ) -> None:
+        mongo_db["automation_executions"].insert_one(
+            {
+                "session_id": SESSION_ID,
+                "automation_id": "rule-1",
+                "automation_name": "Lock on freeze",
+                "event_id": event_id,
+                "event_type": "chaster.lock.frozen",
+                "status": status,
+                "actions": [
+                    {"type": "puryfi.lock", "status": "queued"},
+                    {"type": "puryfi.enable", "status": "queued"},
+                ],
+                "error": None,
+                "started_at": datetime.now(UTC),
+                "finished_at": datetime.now(UTC),
+            }
+        )
+
+    def test_session_activity_lists_executions_and_queue_without_secrets(
+        self, client, seed_lock_configuration, mock_chaster_api, mongo_db
+    ):
+        seed_automation_session(seed_lock_configuration)
+        self._seed_execution(mongo_db)
+        self._seed_queue(mongo_db)
+        mock_chaster_api(
+            make_chaster_response(role="wearer", session_id=SESSION_ID)
+        )
+
+        response = client.get("/api/session/main-token/activity")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["total_executions"] == 1
+        assert len(body["executions"]) == 1
+        assert body["executions"][0]["status"] == "queued"
+        assert body["executions"][0]["actions"] == [
+            {"type": "puryfi.lock", "status": "queued"},
+            {"type": "puryfi.enable", "status": "queued"},
         ]
+        assert len(body["queued_actions"]) == 1
+        payload = body["queued_actions"][0]["payload"]
+        assert payload["path"] == "lockConfiguration"
+        assert payload["value"]["password"] == "***"
+        assert "super-secret" not in response.text
+
+    def test_configuration_activity_uses_the_configuration_token(
+        self, client, seed_lock_configuration, mock_chaster_api, mongo_db
+    ):
+        seed_automation_session(seed_lock_configuration)
+        self._seed_execution(mongo_db)
+        mock_chaster_api(
+            make_configuration_response(
+                role="keyholder", session_id=SESSION_ID
+            )
+        )
+
+        response = client.get("/api/configuration/config-token/activity")
+
+        assert response.status_code == 200, response.text
+        assert response.json()["role"] == "keyholder"
+        assert response.json()["total_executions"] == 1
+
+    def test_activity_limit_is_bounded_and_reports_the_total(
+        self, client, seed_lock_configuration, mock_chaster_api, mongo_db
+    ):
+        seed_automation_session(seed_lock_configuration)
+        self._seed_execution(mongo_db, event_id="exec-1")
+        self._seed_execution(mongo_db, event_id="exec-2")
+        mock_chaster_api(
+            make_chaster_response(role="keyholder", session_id=SESSION_ID)
+        )
+
+        response = client.get("/api/session/main-token/activity?limit=1")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert len(body["executions"]) == 1
+        assert body["total_executions"] == 2
+
+    @pytest.mark.parametrize("limit", [0, -1, 501])
+    def test_activity_limit_is_validated(
+        self, client, seed_lock_configuration, mock_chaster_api, limit
+    ):
+        seed_automation_session(seed_lock_configuration)
+        mock_chaster_api(
+            make_chaster_response(role="keyholder", session_id=SESSION_ID)
+        )
+
+        response = client.get(f"/api/session/main-token/activity?limit={limit}")
+
+        assert response.status_code == 422
 
 
 class TestAutomationEngine:
-    def _engine(self, rule: SimpleNamespace, *, fail: bool = False):
-        actions = FakeActions(fail=fail)
+    def _engine(
+        self,
+        rule: SimpleNamespace,
+        *,
+        fail: bool = False,
+        statuses: list[str] | None = None,
+    ):
+        actions = FakeActions(fail=fail, statuses=statuses)
         engine = AutomationEngine(
             automations=FakeAutomationRepository(rule),
             counters=FakeCounterRepository(),
@@ -974,6 +1126,54 @@ class TestAutomationEngine:
             )
             assert engine.record_nowait(session, []) is False
             assert actions.calls == []
+
+        asyncio.run(run())
+
+    @pytest.mark.parametrize(
+        ("statuses", "expected"),
+        [
+            (["queued"], "queued"),
+            (["success", "queued"], "queued"),
+            (["failed", "queued"], "partial"),
+            (["success", "failed"], "partial"),
+            (["failed"], "failed"),
+            (["success"], "success"),
+        ],
+        ids=[
+            "all-queued",
+            "success-and-queued",
+            "failed-and-queued",
+            "success-and-failed",
+            "all-failed",
+            "all-success",
+        ],
+    )
+    def test_execution_status_reflects_action_delivery(
+        self, statuses: list[str], expected: str
+    ):
+        async def run():
+            rule = self._event_rule(EVENT_PURYFI_DISABLED)
+            rule.actions = [
+                {"type": "chaster.log", "params": {"title": "one"}},
+                {"type": "chaster.log", "params": {"title": "two"}},
+            ][: len(statuses)]
+            engine, _ = self._engine(rule, statuses=statuses)
+            session = LockSession(
+                session_id=SESSION_ID,
+                config=ChasterExtensionConfigSchema(),
+                automation_mode=True,
+            )
+            await engine.load_session(session)
+
+            executions = await engine.evaluate_event(
+                session,
+                event_type=EVENT_PURYFI_DISABLED,
+                payload={},
+                context={},
+            )
+
+            assert executions[0]["status"] == expected
+            assert [action["status"] for action in executions[0]["actions"]] == statuses
 
         asyncio.run(run())
 

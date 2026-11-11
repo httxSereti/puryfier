@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import httpx
 from beanie.exceptions import CollectionWasNotInitialized
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo.errors import PyMongoError
 
 from api.deps import (
@@ -17,6 +17,7 @@ from api.deps import (
 )
 from container import Container
 from domain.automation_models import (
+    AutomationActivitySchema,
     AutomationCatalogSchema,
     AutomationCreateSchema,
     AutomationDuplicateSchema,
@@ -32,6 +33,7 @@ from domain.use_cases.automations import (
     create_automation,
     delete_automation,
     duplicate_automation,
+    list_activity,
     list_automations,
     migrate_legacy,
     update_automation,
@@ -171,6 +173,28 @@ async def list_configuration_automations(
 
 
 @router.get(
+    "/configuration/{configuration_token}/activity",
+    response_model=AutomationActivitySchema,
+)
+async def configuration_activity(
+    limit: int = Query(default=200, ge=1, le=500),
+    context: AutomationContext = Depends(get_configuration_context),
+    container: Container = Depends(get_container),
+):
+    """List executed actions and pending PuryFi commands for the lock."""
+    try:
+        return await list_activity(
+            context.session,
+            role=context.role,
+            executions=container.automation_execution_repository,
+            queue=container.message_queue,
+            limit=limit,
+        )
+    except Exception as exc:
+        raise _translate_error(exc) from exc
+
+
+@router.get(
     "/session/{main_token}/automations",
     response_model=AutomationListSchema,
 )
@@ -185,6 +209,28 @@ async def list_session_automations(
             automations=container.automation_repository,
             executions=container.automation_execution_repository,
             sessions=container.session_repository,
+        )
+    except Exception as exc:
+        raise _translate_error(exc) from exc
+
+
+@router.get(
+    "/session/{main_token}/activity",
+    response_model=AutomationActivitySchema,
+)
+async def session_activity(
+    limit: int = Query(default=200, ge=1, le=500),
+    context: AutomationContext = Depends(get_session_context),
+    container: Container = Depends(get_container),
+):
+    """List executed actions and pending PuryFi commands for the lock."""
+    try:
+        return await list_activity(
+            context.session,
+            role=context.role,
+            executions=container.automation_execution_repository,
+            queue=container.message_queue,
+            limit=limit,
         )
     except Exception as exc:
         raise _translate_error(exc) from exc

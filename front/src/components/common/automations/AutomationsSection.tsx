@@ -431,7 +431,7 @@ export default function AutomationsSection({
                     <SectionCard
                         icon={<Sparkles />}
                         title="Recent activity"
-                        description="The latest automation runs for this lock."
+                        description="The latest automation runs. The session Actions tab shows the full history and the live PuryFi queue."
                         accent="violet"
                     >
                         <AutomationActivity executions={data?.executions ?? []} />

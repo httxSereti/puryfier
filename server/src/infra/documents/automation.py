@@ -87,7 +87,7 @@ class AutomationExecution(Document):
     automation_name: str | None = None
     event_id: str
     event_type: str
-    status: str = "running"  # running | success | failed | partial
+    status: str = "running"  # running | success | queued | partial | failed
     actions: list[dict[str, Any]] = Field(default_factory=list)
     error: str | None = None
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

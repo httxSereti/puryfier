@@ -6,6 +6,7 @@ types, but the reverse must never happen.
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import IntEnum
 from typing import Any
 
@@ -198,6 +199,7 @@ class QueuedCommand:
     link_token: str
     msg_type: str
     payload: dict[str, Any] = field(default_factory=dict)
+    created_at: datetime | None = None
 
 
 @dataclass(slots=True)

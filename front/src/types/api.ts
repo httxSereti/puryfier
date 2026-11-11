@@ -10,6 +10,7 @@ export type { components, operations, paths } from "@/types/api.generated";
  */
 export type AutomationActionCatalogSchema = components["schemas"]["AutomationActionCatalogSchema"];
 export type AutomationActionSchema = components["schemas"]["AutomationActionSchema"];
+export type AutomationActivitySchema = components["schemas"]["AutomationActivitySchema"];
 export type AutomationCatalogSchema = components["schemas"]["AutomationCatalogSchema"];
 export type AutomationConditionSchema = components["schemas"]["AutomationConditionSchema"];
 export type AutomationCreateSchema = components["schemas"]["AutomationCreateSchema"];
@@ -29,6 +30,7 @@ export type ChasterExtensionConfigurationSchema =
 export type ChasterExtensionSessionSchema = components["schemas"]["ChasterExtensionSessionSchema"];
 export type PuryfiPermissionsSchema = components["schemas"]["PuryfiPermissionsSchema"];
 export type PuryfiSupportTierSchema = components["schemas"]["PuryfiSupportTierSchema"];
+export type QueuedActionSchema = components["schemas"]["QueuedActionSchema"];
 export type SessionPermissionsUpdateSchema = components["schemas"]["SessionPermissionsUpdateSchema"];
 
 /**

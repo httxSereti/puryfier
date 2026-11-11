@@ -72,6 +72,18 @@ Audit trail with a 90-day TTL:
 }
 ```
 
+An execution status is `success`, `queued`, `partial` or `failed`:
+
+- `queued`: at least one action was only written to the durable PuryFi queue.
+  It is **not** counted as executed; the queue may still deliver it later.
+- `partial`: some actions failed while others succeeded or stayed queued.
+- `failed`: every action failed.
+
+The extension **Actions** tab (and `GET /api/session/{mainToken}/activity` or
+`GET /api/configuration/{configurationToken}/activity`) lists the latest
+executions and the current outbound queue. Queue payloads are redacted so the
+emergency password and emergency server token never leave the backend.
+
 ---
 
 ## 3. Rule schema

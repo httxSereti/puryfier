@@ -150,6 +150,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/configuration/{configuration_token}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configuration Activity
+         * @description List executed actions and pending PuryFi commands for the lock.
+         */
+        get: operations["configuration_activity_api_configuration__configuration_token__activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/{main_token}/automations": {
         parameters: {
             query?: never;
@@ -162,6 +182,26 @@ export interface paths {
         put?: never;
         /** Create Session Automation */
         post: operations["create_session_automation_api_session__main_token__automations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/{main_token}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Activity
+         * @description List executed actions and pending PuryFi commands for the lock.
+         */
+        get: operations["session_activity_api_session__main_token__activity_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -326,6 +366,25 @@ export interface components {
              * @enum {string}
              */
             on_failure: "stop" | "continue";
+        };
+        /**
+         * AutomationActivitySchema
+         * @description Executed automation actions plus the current outbound queue.
+         */
+        AutomationActivitySchema: {
+            /** Session Id */
+            session_id: string;
+            /** Role */
+            role: string;
+            /** Executions */
+            executions?: components["schemas"]["AutomationExecutionSchema"][];
+            /** Queued Actions */
+            queued_actions?: components["schemas"]["QueuedActionSchema"][];
+            /**
+             * Total Executions
+             * @default 0
+             */
+            total_executions: number;
         };
         /** AutomationCatalogSchema */
         AutomationCatalogSchema: {
@@ -749,6 +808,22 @@ export interface components {
             /** Name */
             name: string | null;
         };
+        /**
+         * QueuedActionSchema
+         * @description One durable PuryFi command still waiting for delivery.
+         */
+        QueuedActionSchema: {
+            /** Id */
+            id: string;
+            /** Msg Type */
+            msg_type: string;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at?: string | null;
+        };
         /** SessionPermissionsUpdateSchema */
         SessionPermissionsUpdateSchema: {
             automation_permissions: components["schemas"]["AutomationPermissionsSchema"];
@@ -1056,6 +1131,39 @@ export interface operations {
             };
         };
     };
+    configuration_activity_api_configuration__configuration_token__activity_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                configuration_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationActivitySchema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_session_automations_api_session__main_token__automations_get: {
         parameters: {
             query?: never;
@@ -1109,6 +1217,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationSchema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_activity_api_session__main_token__activity_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                main_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationActivitySchema"];
                 };
             };
             /** @description Validation Error */

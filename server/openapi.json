@@ -395,6 +395,61 @@
         }
       }
     },
+    "/api/configuration/{configuration_token}/activity": {
+      "get": {
+        "tags": [
+          "automations"
+        ],
+        "summary": "Configuration Activity",
+        "description": "List executed actions and pending PuryFi commands for the lock.",
+        "operationId": "configuration_activity_api_configuration__configuration_token__activity_get",
+        "parameters": [
+          {
+            "name": "configuration_token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Configuration Token"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationActivitySchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session/{main_token}/automations": {
       "get": {
         "tags": [
@@ -470,6 +525,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AutomationSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/{main_token}/activity": {
+      "get": {
+        "tags": [
+          "automations"
+        ],
+        "summary": "Session Activity",
+        "description": "List executed actions and pending PuryFi commands for the lock.",
+        "operationId": "session_activity_api_session__main_token__activity_get",
+        "parameters": [
+          {
+            "name": "main_token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Main Token"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationActivitySchema"
                 }
               }
             }
@@ -1033,6 +1143,44 @@
           "type"
         ],
         "title": "AutomationActionSchema"
+      },
+      "AutomationActivitySchema": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "executions": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationExecutionSchema"
+            },
+            "type": "array",
+            "title": "Executions"
+          },
+          "queued_actions": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedActionSchema"
+            },
+            "type": "array",
+            "title": "Queued Actions"
+          },
+          "total_executions": {
+            "type": "integer",
+            "title": "Total Executions",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "role"
+        ],
+        "title": "AutomationActivitySchema",
+        "description": "Executed automation actions plus the current outbound queue."
       },
       "AutomationCatalogSchema": {
         "properties": {
@@ -2109,6 +2257,42 @@
         },
         "type": "object",
         "title": "PuryfiSupportTierSchema"
+      },
+      "QueuedActionSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "msg_type": {
+            "type": "string",
+            "title": "Msg Type"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "msg_type"
+        ],
+        "title": "QueuedActionSchema",
+        "description": "One durable PuryFi command still waiting for delivery."
       },
       "SessionPermissionsUpdateSchema": {
         "properties": {

@@ -70,6 +70,28 @@ describe("AutomationActivity", () => {
         ).toBeInTheDocument();
     });
 
+    it("shows queued actions as pending instead of successful", () => {
+        render(
+            <AutomationActivity
+                executions={[
+                    makeExecution({
+                        status: "queued",
+                        actions: [
+                            { type: "puryfi.lock", status: "queued" },
+                            { type: "puryfi.enable", status: "queued" },
+                        ],
+                    }),
+                ]}
+            />,
+        );
+
+        expect(screen.getByText("Queued")).toBeInTheDocument();
+        expect(screen.queryByText("Success")).not.toBeInTheDocument();
+        expect(
+            screen.getAllByTitle("Waiting for PuryFi to come online").length,
+        ).toBeGreaterThan(0);
+    });
+
     it("renders an empty state when nothing has run", () => {
         render(<AutomationActivity executions={[]} />);
 

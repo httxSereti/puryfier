@@ -16,6 +16,7 @@ from domain.automation_models import (
     EVENT_PURYFI_MEDIA_SCAN,
     LEGACY_CENSORABLE_LABELS,
     AutomationActionSchema,
+    AutomationActivitySchema,
     AutomationCreateSchema,
     AutomationExecutionSchema,
     AutomationLimitsSchema,
@@ -24,6 +25,7 @@ from domain.automation_models import (
     AutomationTargetSchema,
     AutomationTriggerSchema,
     AutomationUpdateSchema,
+    QueuedActionSchema,
 )
 from domain.automations.engine import AutomationEngine
 from domain.entities import LockSession
@@ -33,12 +35,22 @@ from domain.ports import (
     AutomationRepository,
     ChasterGateway,
     LockSessionRepository,
+    MessageQueue,
     PuryfiRegistry,
 )
 
 log = structlog.get_logger(__name__)
 
 MAX_RULES_PER_SESSION = 50
+MAX_ACTIVITY_EXECUTIONS = 500
+DEFAULT_ACTIVITY_EXECUTIONS = 200
+
+# Queue payloads are sent verbatim to PuryFi, so they can contain the emergency
+# lock password or an emergency server token. Never expose those values through
+# the read-only activity view.
+_SENSITIVE_QUEUE_KEYS = frozenset(
+    {"secret", "password", "emergencyServerToken", "emergencyClientToken"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +151,22 @@ def _execution_schema(execution: Any) -> AutomationExecutionSchema:
     )
 
 
+def _redact_activity_payload(value: Any) -> Any:
+    """Recursively mask secrets without changing the command structure."""
+    if isinstance(value, dict):
+        return {
+            key: (
+                "***"
+                if key in _SENSITIVE_QUEUE_KEYS
+                else _redact_activity_payload(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_activity_payload(item) for item in value]
+    return value
+
+
 def _snapshot(rule: Any) -> dict[str, Any]:
     return {
         "id": str(rule.id),
@@ -231,6 +259,47 @@ async def list_automations(
             sessions=sessions,
         ),
         executions=[_execution_schema(execution) for execution in recent],
+    )
+
+
+async def list_activity(
+    session: LockSession,
+    *,
+    role: str,
+    executions: AutomationExecutionRepository,
+    queue: MessageQueue,
+    limit: int = DEFAULT_ACTIVITY_EXECUTIONS,
+) -> AutomationActivitySchema:
+    """Return executed automation actions and the current PuryFi queue.
+
+    The activity view is read-only and available to both roles. Queue payloads
+    are redacted: they may contain the emergency lock password or the emergency
+    server token, which only the keyholder may read elsewhere.
+    """
+    capped_limit = max(1, min(limit, MAX_ACTIVITY_EXECUTIONS))
+    recent = await executions.list_for_session(
+        session.session_id, limit=capped_limit
+    )
+    total = await executions.count_for_session(session.session_id)
+
+    queued: list[QueuedActionSchema] = []
+    if session.link_token:
+        for command in await queue.fetch(session.link_token):
+            queued.append(
+                QueuedActionSchema(
+                    id=command.id,
+                    msg_type=command.msg_type,
+                    payload=_redact_activity_payload(command.payload),
+                    created_at=command.created_at,
+                )
+            )
+
+    return AutomationActivitySchema(
+        session_id=session.session_id,
+        role=role,
+        executions=[_execution_schema(execution) for execution in recent],
+        queued_actions=queued,
+        total_executions=total,
     )
 
 

@@ -46,6 +46,12 @@ const STATUS_META = {
         Icon: XCircle,
         tile: "border-rose-400/20 bg-rose-400/10 text-rose-300",
     },
+    queued: {
+        label: "Queued",
+        tone: "warning",
+        Icon: Clock3,
+        tile: "border-amber-400/20 bg-amber-400/10 text-amber-300",
+    },
     running: {
         label: "Running",
         tone: "info",
@@ -114,12 +120,16 @@ function SourceBadge({ source }: { source: AutomationSource }) {
 function ExecutionActionBadge({ action }: { action: ExecutionAction }) {
     const source = automationSource(action.type);
     const failed = action.status === "failed";
+    const queued = action.status === "queued";
     const success = action.status === "success";
     const StatusIcon = success ? Check : failed ? X : Clock3;
 
     return (
         <span
-            title={action.error ?? undefined}
+            title={
+                action.error ??
+                (queued ? "Waiting for PuryFi to come online" : undefined)
+            }
             aria-label={`${actionName(action.type)}: ${action.status}${
                 action.error ? ` — ${action.error}` : ""
             }`}

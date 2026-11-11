@@ -256,9 +256,11 @@ The extension configuration page also exposes a **Puryfi control** permission
 choice is locked once the lock starts. For shared locks the keyholder can change it, and the
 wearer cannot.
 
-The extension main page has three tabs: **Home** (live connection and automation summary),
-**Automations** (full rule list, editing and recent activity), and **Settings** (non-legacy
-permissions such as `wearer_can_control` and `wearer_can_manage`). The Automations tab is
+The extension main page has four tabs: **Home** (live connection and automation summary),
+**Automations** (full rule list, editing and recent activity), **Actions** (executed
+actions and the current PuryFi queue, including queued commands waiting for the
+plugin to reconnect), and **Settings** (non-legacy permissions such as
+`wearer_can_control` and `wearer_can_manage`). The Automations tab is
 split into **My automations** and **Templates**; automations can be searched, filtered and
 sorted, while templates are grouped by category and tagged with `puryfi` / `chaster`.
 Legacy freeze and media switches stay on the extension configuration page.

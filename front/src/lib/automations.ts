@@ -3,6 +3,7 @@ import type {
     AutomationConditionSchema,
     AutomationSchema,
     AutomationTriggerSchema,
+    QueuedActionSchema,
 } from "@/types/api";
 
 import { formatDuration } from "./format";
@@ -255,6 +256,53 @@ export function actionSummary(action: AutomationActionSchema): string {
 
 export function automationActionsSummary(automation: AutomationSchema): string {
     return automation.actions.map(actionSummary).join(", ");
+}
+
+function queuedStatePath(action: QueuedActionSchema): string | null {
+    const path = action.payload?.path;
+    return typeof path === "string" && path ? path : null;
+}
+
+export function queuedActionLabel(action: QueuedActionSchema): string {
+    if (action.msg_type === "setState") {
+        const path = queuedStatePath(action);
+        if (path === "enabled") {
+            return action.payload?.value === false
+                ? "Disable PuryFi"
+                : "Enable PuryFi";
+        }
+        if (path === "lockConfiguration") {
+            return "Apply the PuryFi lock";
+        }
+        return path ? `Update PuryFi state (${path})` : "Update PuryFi state";
+    }
+    if (action.msg_type === "enterLockPassword") {
+        return "Unlock PuryFi with the stored password";
+    }
+    if (action.msg_type === "enterLockEmergencyServerToken") {
+        return "Enter the PuryFi emergency token";
+    }
+    return action.msg_type;
+}
+
+export function queuedActionSummary(action: QueuedActionSchema): string {
+    if (action.msg_type === "setState") {
+        const path = queuedStatePath(action);
+        if (path === "enabled") {
+            return `Enabled = ${action.payload?.value === true ? "true" : "false"}`;
+        }
+        if (path === "lockConfiguration") {
+            return "Sets the lock password, timer and timer-plus configuration.";
+        }
+        return path ? `State path: ${path}` : "Updates a PuryFi state.";
+    }
+    if (action.msg_type === "enterLockPassword") {
+        return "Waits for PuryFi to accept the stored lock password.";
+    }
+    if (action.msg_type === "enterLockEmergencyServerToken") {
+        return "Waits for PuryFi to accept the emergency server token.";
+    }
+    return "Waiting for the PuryFi connection.";
 }
 
 export function automationTitle(automation: AutomationSchema): string {

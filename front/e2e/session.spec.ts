@@ -71,7 +71,7 @@ test.describe("session page", () => {
         await expect(page.getByRole("button", { name: "View WebSocket URL" })).toBeVisible();
     });
 
-    test("shows the Home, Automations and Settings tabs", async ({ page }) => {
+    test("shows the Home, Automations, Actions and Settings tabs", async ({ page }) => {
         await mockRealtime(page);
         await mockSessionApi(page, makeSession({ role: "keyholder" }));
 
@@ -80,6 +80,7 @@ test.describe("session page", () => {
         await expect(page.getByText("Puryfi is not linked")).toBeVisible();
         await expect(page.getByRole("tab", { name: "Home" })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Automations" })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Actions" })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Settings" })).toBeVisible();
     });
 

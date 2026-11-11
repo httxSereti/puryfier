@@ -187,3 +187,8 @@ class MongoAutomationExecutionRepository:
             .limit(limit)
             .to_list()
         )
+
+    async def count_for_session(self, session_id: str) -> int:
+        return await AutomationExecution.find(
+            {"session_id": session_id}
+        ).count()

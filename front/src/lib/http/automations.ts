@@ -1,4 +1,5 @@
 import type {
+    AutomationActivitySchema,
     AutomationCatalogSchema,
     AutomationCreateSchema,
     AutomationLimitsSchema,
@@ -33,6 +34,28 @@ export async function fetchSessionAutomations(
 ): Promise<AutomationListSchema> {
     const { data } = await apiClient.get<AutomationListSchema>(
         sessionPath(mainToken),
+        { signal },
+    );
+    return data;
+}
+
+export async function fetchConfigurationActivity(
+    configurationToken: string,
+    signal?: AbortSignal,
+): Promise<AutomationActivitySchema> {
+    const { data } = await apiClient.get<AutomationActivitySchema>(
+        `/api/configuration/${encodeURIComponent(configurationToken)}/activity`,
+        { signal },
+    );
+    return data;
+}
+
+export async function fetchSessionActivity(
+    mainToken: string,
+    signal?: AbortSignal,
+): Promise<AutomationActivitySchema> {
+    const { data } = await apiClient.get<AutomationActivitySchema>(
+        `/api/session/${encodeURIComponent(mainToken)}/activity`,
         { signal },
     );
     return data;

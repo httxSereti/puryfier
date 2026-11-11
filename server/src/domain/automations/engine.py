@@ -663,13 +663,25 @@ class AutomationEngine:
                     event_type=event_type,
                 ),
             )
-            if any(result.status == "failed" for result in results):
-                status = "partial" if any(
-                    result.status == "success" for result in results
-                ) else "failed"
+            statuses = [result.status for result in results]
+            if "failed" in statuses:
+                # A mix of failed and successful/queued actions is partial; an
+                # execution where every action failed is a full failure.
+                status = (
+                    "partial"
+                    if any(item != "failed" for item in statuses)
+                    else "failed"
+                )
                 error = next(
                     (result.error for result in results if result.error), None
                 )
+            elif "queued" in statuses:
+                # Queued commands are not executed yet: never report them as a
+                # success. The per-action list and the queue view show which
+                # commands are still waiting for PuryFi.
+                status = "queued"
+            else:
+                status = "success"
         except Exception as exc:
             status = "failed"
             error = f"{type(exc).__name__}: {exc}"

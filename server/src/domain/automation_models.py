@@ -374,6 +374,25 @@ class AutomationExecutionSchema(BaseModel):
     finished_at: datetime | None = None
 
 
+class QueuedActionSchema(BaseModel):
+    """One durable PuryFi command still waiting for delivery."""
+
+    id: str
+    msg_type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class AutomationActivitySchema(BaseModel):
+    """Executed automation actions plus the current outbound queue."""
+
+    session_id: str
+    role: str
+    executions: list[AutomationExecutionSchema] = Field(default_factory=list)
+    queued_actions: list[QueuedActionSchema] = Field(default_factory=list)
+    total_executions: int = 0
+
+
 class AutomationListSchema(BaseModel):
     session_id: str | None = None
     role: str

@@ -22,6 +22,10 @@ vi.mock("@/components/common/automations/AutomationsSection", () => ({
     default: () => <div>Detailed automations</div>,
 }));
 
+vi.mock("@/components/common/automations/AutomationActionLog", () => ({
+    default: () => <div>Executed and queued actions</div>,
+}));
+
 vi.mock("@/hooks/usePuryfiRealtimeStatus", () => ({
     usePuryfiRealtimeStatus: vi.fn(() => null),
 }));
@@ -148,7 +152,7 @@ describe("Session page", () => {
         expect(fetchSessionMock).toHaveBeenCalledTimes(2);
     });
 
-    it("shows Home, Automations and Settings tabs", async () => {
+    it("shows Home, Automations, Actions and Settings tabs", async () => {
         setChasterHash({ mainToken: "main-token" });
         fetchSessionMock.mockResolvedValue(makeSession({ role: "keyholder" }));
 
@@ -156,8 +160,21 @@ describe("Session page", () => {
 
         expect(await screen.findByRole("tab", { name: "Home" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Automations" })).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Actions" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Settings" })).toBeInTheDocument();
         expect(screen.getByText("Puryfi is not linked")).toBeInTheDocument();
+    });
+
+    it("shows the executed and queued actions tab", async () => {
+        setChasterHash({ mainToken: "main-token" });
+        fetchSessionMock.mockResolvedValue(makeSession({ role: "keyholder" }));
+        const user = userEvent.setup();
+
+        render(<Session />);
+
+        await user.click(await screen.findByRole("tab", { name: "Actions" }));
+
+        expect(screen.getByText("Executed and queued actions")).toBeInTheDocument();
     });
 
     it("shows the detailed automations tab", async () => {

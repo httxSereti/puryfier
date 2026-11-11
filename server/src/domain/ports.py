@@ -107,6 +107,8 @@ class AutomationExecutionRepository(Protocol):
         self, session_id: str, *, limit: int = 25
     ) -> list[Any]: ...
 
+    async def count_for_session(self, session_id: str) -> int: ...
+
 
 class MessageQueue(Protocol):
     async def enqueue(

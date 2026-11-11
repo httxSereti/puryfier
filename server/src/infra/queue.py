@@ -59,6 +59,7 @@ async def fetch_queued_messages(link_token: str) -> list[QueuedCommand]:
             link_token=document.link_token,
             msg_type=document.msg_type,
             payload=document.payload,
+            created_at=document.created_at,
         )
         for document in documents
     ]
