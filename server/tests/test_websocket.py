@@ -137,6 +137,10 @@ def answer_handshake(
                 }
             )
             puryfi.send_bytes(rpc_response(message, payload))
+        elif msg_type == "getState" and path == "purevision":
+            puryfi.send_bytes(
+                rpc_response(message, {"type": "ok", "value": {"connected": 0}})
+            )
         elif msg_type == "getState":
             puryfi.send_bytes(rpc_response(message, state_response(message)))
         else:
@@ -561,6 +565,7 @@ class TestRealtimeStatus:
                     "puryfi_support_tier": PROFILE_SUPPORT_TIER,
                     "puryfi_enabled": True,
                     "puryfi_has_lock": True,
+                    "puryfi_purevision": {"connected": 0},
                 }
 
                 stored = mongo_db["users_lock_configurations"].find_one(
@@ -606,6 +611,7 @@ class TestRealtimeStatus:
                         "readEnabledState",
                         "readLockConfigurationState",
                         "readWBlistConfigurationState",
+                        "readPureVisionState",
                     ],
                     puryfi_enabled=True,
                     has_lock=True,
@@ -616,6 +622,7 @@ class TestRealtimeStatus:
                     if (
                         "puryfi_enabled" in frame
                         and "puryfi_wblist" in frame
+                        and "puryfi_purevision" in frame
                     ):
                         break
                     frame = watcher.receive_json()
@@ -624,6 +631,7 @@ class TestRealtimeStatus:
                 assert frame["puryfi_enabled"] is True
                 assert frame["puryfi_has_lock"] is True
                 assert frame["puryfi_wblist"] == WB_LIST
+                assert frame["puryfi_purevision"] == {"connected": 0}
 
                 puryfi.close()
 

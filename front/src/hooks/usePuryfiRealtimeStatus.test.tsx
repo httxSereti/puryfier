@@ -67,6 +67,7 @@ describe("usePuryfiRealtimeStatus", () => {
                     whitelist: [{ mode: "text", value: "example.com" }],
                     blacklist: [{ mode: "regex", value: ".*porn.*" }],
                 },
+                puryfi_purevision: { connected: 0 },
             });
         });
 
@@ -84,6 +85,7 @@ describe("usePuryfiRealtimeStatus", () => {
                     whitelist: [{ mode: "text", value: "example.com" }],
                     blacklist: [{ mode: "regex", value: ".*porn.*" }],
                 },
+                puryfi_purevision: { connected: 0 },
             }),
         );
 
@@ -105,6 +107,7 @@ describe("usePuryfiRealtimeStatus", () => {
                 whitelist: [{ mode: "text", value: "example.com" }],
                 blacklist: [{ mode: "regex", value: ".*porn.*" }],
             },
+            puryfi_purevision: { connected: 0 },
         });
     });
 

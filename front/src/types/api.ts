@@ -40,6 +40,16 @@ export type QueuedActionSchema = components["schemas"]["QueuedActionSchema"];
 export type SessionPermissionsUpdateSchema = components["schemas"]["SessionPermissionsUpdateSchema"];
 
 /**
+ * Live Pure Vision desktop application connection state reported by PuryFi.
+ *
+ * `connected` mirrors PuryFi's internal enum: 0 = open (connected),
+ * 1 = opening, 2 = closed.
+ */
+export interface PuryfiPureVisionStateSchema {
+    connected: number;
+}
+
+/**
  * Payload pushed by the backend's realtime status channel.
  *
  * WebSocket frames are not part of the HTTP OpenAPI document, so this frame
@@ -54,4 +64,5 @@ export interface PuryfiRealtimeStatus {
     puryfi_enabled?: boolean | null;
     puryfi_has_lock?: boolean | null;
     puryfi_wblist?: PuryfiWblistConfigurationSchema | null;
+    puryfi_purevision?: PuryfiPureVisionStateSchema | null;
 }

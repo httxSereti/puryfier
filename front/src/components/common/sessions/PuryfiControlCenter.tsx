@@ -69,6 +69,36 @@ function queuedMessage(action: ControlAction): string {
     return `${label} command queued. It will be delivered when PuryFi reconnects.`;
 }
 
+interface PureVisionDisplay {
+    label: string;
+    tone: "online" | "warning" | "neutral";
+    pulse?: boolean;
+}
+
+function describePureVision(
+    state: PuryfiRealtimeStatus["puryfi_purevision"],
+): PureVisionDisplay | null {
+    if (!state) return null;
+
+    switch (state.connected) {
+        case 0:
+            return { label: "Pure Vision connected", tone: "online" };
+        case 1:
+            return {
+                label: "Pure Vision connecting",
+                tone: "warning",
+                pulse: true,
+            };
+        case 2:
+            return { label: "Pure Vision disconnected", tone: "neutral" };
+        default:
+            return {
+                label: `Pure Vision (${state.connected})`,
+                tone: "neutral",
+            };
+    }
+}
+
 function Notice({
     tone,
     icon,
@@ -117,6 +147,7 @@ export default function PuryfiControlCenter({
     const version = liveStatus?.puryfi_version ?? session.puryfi_version;
     const enabled = liveStatus?.puryfi_enabled ?? null;
     const hasLock = liveStatus?.puryfi_has_lock ?? null;
+    const purevision = describePureVision(liveStatus?.puryfi_purevision);
     const isLinked = session.has_linked_plugin;
     const canControl =
         session.role === "keyholder" ||
@@ -221,6 +252,15 @@ export default function PuryfiControlCenter({
                             ) : null}
                             {version ? (
                                 <StatusPill tone="neutral">v{version}</StatusPill>
+                            ) : null}
+                            {purevision ? (
+                                <StatusPill
+                                    tone={purevision.tone}
+                                    dot
+                                    pulse={purevision.pulse}
+                                >
+                                    {purevision.label}
+                                </StatusPill>
                             ) : null}
                         </div>
                         <p className="mt-1 text-xs leading-relaxed text-slate-400">

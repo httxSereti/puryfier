@@ -137,6 +137,13 @@ class ConnectionManager:
             wblist = getattr(connection, "puryfi_wblist", None)
             if wblist is not None:
                 payload["puryfi_wblist"] = wblist
+            purevision = getattr(connection, "puryfi_purevision", None)
+            if purevision is not None:
+                payload["puryfi_purevision"] = (
+                    purevision.model_dump()
+                    if hasattr(purevision, "model_dump")
+                    else purevision
+                )
 
         return payload
 

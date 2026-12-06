@@ -168,6 +168,22 @@ describe("PuryfiControlCenter", () => {
         expect(screen.getByRole("button", { name: "Unlock PuryFi" })).toBeDisabled();
     });
 
+    it.each([
+        [{ connected: 0 }, "Pure Vision connected"],
+        [{ connected: 1 }, "Pure Vision connecting"],
+        [{ connected: 2 }, "Pure Vision disconnected"],
+    ])("shows the Pure Vision state as %s", (purevision, label) => {
+        renderCenter({}, { ...onlineStatus, puryfi_purevision: purevision });
+
+        expect(screen.getByText(label)).toBeInTheDocument();
+    });
+
+    it("hides the Pure Vision pill when the state is unavailable", () => {
+        renderCenter({}, { ...onlineStatus, puryfi_purevision: null });
+
+        expect(screen.queryByText(/Pure Vision/)).not.toBeInTheDocument();
+    });
+
     it("shows an API error without clearing the previous session", async () => {
         controlPuryfiMock.mockRejectedValue(new Error("No stored password"));
         const user = userEvent.setup();

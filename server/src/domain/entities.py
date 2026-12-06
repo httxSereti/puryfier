@@ -65,6 +65,16 @@ class PuryfiSupportTierSchema(BaseModel):
     name: str | None = None
 
 
+class PuryfiPureVisionStateSchema(BaseModel):
+    """Live connection state of the Pure Vision desktop application."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    # PuryFi exposes its internal connection enum: 0 = open (connected),
+    # 1 = opening, 2 = closed.
+    connected: int
+
+
 class AutomationPermissionsSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

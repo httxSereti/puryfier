@@ -24,11 +24,20 @@ intents = [
 # Requested as optional permissions so the session can display PuryFi's live
 # state and manage its whitelist/blacklist without making the core handshake
 # depend on them.
+purevision_intents = [
+    "readPureVisionState",  # read the Pure Vision desktop app connection state
+]
 optional_intents = [
     "readEnabledState",
     "readLockConfigurationState",
     "readWBlistConfigurationState",
     "writeWBlistConfigurationState",
+    *purevision_intents,
+]
+# Older runtimes may not know the Pure Vision intent. It is requested in its
+# own batch so a rejection cannot revoke the other optional permissions.
+base_optional_intents = [
+    intent for intent in optional_intents if intent not in purevision_intents
 ]
 
 

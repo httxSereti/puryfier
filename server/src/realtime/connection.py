@@ -21,6 +21,7 @@ from domain.automations.engine import AutomationEngine
 from domain.entities import (
     ChasterExtensionConfigSchema,
     LockSession,
+    PuryfiPureVisionStateSchema,
     PuryfiSupportTierSchema,
     PuryfiWblistConfigurationSchema,
 )
@@ -29,11 +30,13 @@ from infra.logging import get_logger
 from infra.queue import MongoMessageQueue
 from infra.repositories import MongoLockSessionRepository
 from realtime.protocol import (
+    base_optional_intents,
     decode,
     encode,
     intents,
     manifest,
     optional_intents,
+    purevision_intents,
 )
 from workers.outbound import drain_queued_messages
 
@@ -47,6 +50,7 @@ _SUPPORTED_API_VERSIONS = "[1.0.0, 2.0.0)"
 WB_LIST_INTENTS = frozenset(
     {"readWBlistConfigurationState", "writeWBlistConfigurationState"}
 )
+PUREVISION_INTENTS = frozenset(purevision_intents)
 
 
 def _parse_api_version(value: object) -> tuple[int, int, int] | None:
@@ -116,6 +120,8 @@ class Connection:
         # Live whitelist/blacklist configuration, kept in memory only. PuryFi
         # remains the source of truth; the session row does not store filters.
         self.puryfi_wblist: dict[str, object] | None = None
+        # Live Pure Vision desktop app connection state, also memory-only.
+        self.puryfi_purevision: PuryfiPureVisionStateSchema | None = None
 
         self.intents_granted_event = asyncio.Event()
         self._ready_handled = False
@@ -785,32 +791,49 @@ class Connection:
     ) -> None:
         """Ask for optional state permissions without failing the handshake.
 
-        The whitelist intents are newer than the other optional permissions.
-        If an older runtime rejects the whole batch, retry without them so the
-        live enabled/lock state keeps working.
+        The whitelist intents are newer than the base optional permissions: if
+        an older runtime rejects the batch, retry without them. Pure Vision is
+        requested separately so a runtime that does not know its intent cannot
+        revoke the other optional permissions.
         """
         if not missing_optional:
             return
 
-        requested = list(optional_intents)
+        # Keep the Pure Vision intent out of the main batch: an older runtime
+        # that does not know it must not cause the whitelist/enabled/lock
+        # permissions to be dropped as well.
+        requested = list(base_optional_intents)
         if not await self._send_intents_request(requested):
             fallback = [
                 intent
                 for intent in requested
                 if intent not in WB_LIST_INTENTS
             ]
-            if not fallback:
-                return
-            requested = fallback
-            if not await self._send_intents_request(requested):
-                return
+            if fallback and await self._send_intents_request(fallback):
+                requested = fallback
+            else:
+                requested = []
 
-        self._trust_requested_intents(requested)
-        log.info(
-            "connection.optional_intents_pending",
-            session_id=self.session.session_id,
-            optional_intents=requested,
+        if requested:
+            self._trust_requested_intents(requested)
+            log.info(
+                "connection.optional_intents_pending",
+                session_id=self.session.session_id,
+                optional_intents=requested,
+            )
+
+        wants_purevision = (
+            "readPureVisionState" in missing_optional
+            and "readPureVisionState" not in self.granted_intents
         )
+        if wants_purevision and await self._send_intents_request(
+            purevision_intents
+        ):
+            self._trust_requested_intents(purevision_intents)
+            log.info(
+                "connection.purevision_intent_pending",
+                session_id=self.session.session_id,
+            )
 
     async def _send_intents_request(self, requested: list[str]) -> bool:
         """Request one batch of intents; return False when it was rejected."""
@@ -1044,6 +1067,8 @@ class Connection:
             paths.append("lockConfiguration")
         if "readWBlistConfigurationState" in self.granted_intents:
             paths.append("wblistConfiguration")
+        if "readPureVisionState" in self.granted_intents:
+            paths.append("purevision")
         paths = [
             path for path in paths if path not in self._subscribed_state_paths
         ]
@@ -1150,6 +1175,13 @@ class Connection:
                 # Filters are live-only: nothing to persist in the session row.
                 changed = True
 
+        if "readPureVisionState" in self.granted_intents:
+            ok, value = await self._read_state_result("purevision")
+            if ok and self._apply_purevision_state(value):
+                # Pure Vision is a live desktop app connection, not session
+                # state: nothing to persist.
+                changed = True
+
         if updates:
             # State is persisted so the next connection can compare against the
             # last known value instead of starting from "unknown".
@@ -1249,6 +1281,10 @@ class Connection:
                     not in self.granted_intents
                     or self.puryfi_wblist is not None
                 )
+                and (
+                    "readPureVisionState" not in self.granted_intents
+                    or self.puryfi_purevision is not None
+                )
             ):
                 return
             try:
@@ -1272,6 +1308,10 @@ class Connection:
             or (
                 "readWBlistConfigurationState" in self.granted_intents
                 and self.puryfi_wblist is None
+            )
+            or (
+                "readPureVisionState" in self.granted_intents
+                and self.puryfi_purevision is None
             )
         ):
             log.warning(
@@ -1317,6 +1357,36 @@ class Connection:
         self.puryfi_wblist = configuration
         return True
 
+    def _apply_purevision_state(self, value: object) -> bool:
+        """Validate and cache the Pure Vision connection state.
+
+        Returns True when the cached value changed. Invalid payloads are
+        ignored so a malformed runtime message cannot break the socket.
+        """
+        if value is None:
+            if self.puryfi_purevision is None:
+                return False
+            self.puryfi_purevision = None
+            return True
+
+        if not isinstance(value, dict):
+            return False
+
+        try:
+            state = PuryfiPureVisionStateSchema.model_validate(value)
+        except (TypeError, ValueError):
+            log.warning(
+                "connection.puryfi_purevision_invalid",
+                session_id=getattr(self.session, "session_id", None),
+            )
+            return False
+
+        if state == self.puryfi_purevision:
+            return False
+
+        self.puryfi_purevision = state
+        return True
+
     def _handle_puryfi_state_change(self, payload: dict) -> list[str]:
         """Update the cached PuryFi state reported by the plugin.
 
@@ -1360,6 +1430,8 @@ class Connection:
                 changed = True
         elif path == "wblistConfiguration":
             changed = self._apply_wblist_configuration(value)
+        elif path == "purevision":
+            changed = self._apply_purevision_state(value)
 
         if changed:
             if updates:

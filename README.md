@@ -19,6 +19,7 @@
 - 🗄️ Archived automations are kept for 30 days after a lock ends.
 - 🟢 Live PuryFi connection, profile and state in the Chaster iframe.
 - 🎮 Control Center tab to enable, disable, lock or unlock PuryFi directly from the extension.
+- 👁️ Live Pure Vision desktop app connection state in the Control Center.
 - 🛡️ Live whitelist/blacklist editor with text and regex entries, applied through PuryFi.
 - 🤖 Automations can replace the filter configuration or switch between whitelist and blacklist.
 
@@ -261,7 +262,8 @@ wearer cannot.
 
 The extension main page has five tabs: **Home** (live connection and automation summary),
 **Control Center** (enable, disable, lock or unlock PuryFi, with an optional lock timer,
-plus a live whitelist/blacklist editor for text and regex entries),
+a live Pure Vision connection indicator, plus a live whitelist/blacklist editor for text
+and regex entries),
 **Automations** (full rule list, editing and recent activity), **Actions** (executed
 actions and the current PuryFi queue, including queued commands waiting for the
 plugin to reconnect), and **Settings** (non-legacy permissions such as
@@ -304,7 +306,15 @@ If the header is still blocked, check the response with:
 curl -sI https://your-domain.example | grep -iE 'x-frame-options|content-security-policy'
 ```
 
-If Cloudflare adds `X-Frame-Options`, disable it in **Rules → Transform Rules → Managed Transforms → Security Headers**, or remove it with a response-header Transform Rule. Also make sure the tunnel origin is up: a Cloudflare `502` error page itself sends `X-Frame-Options: SAMEORIGIN` and will be blocked in the iframe.
+If Cloudflare adds `X-Frame-Options`, disable it in **Rules → Transform Rules → Managed Transforms → Security Headers**, or remove it with a response-header Transform Rule.
+
+Also make sure the tunnel is running: Cloudflare error pages (`502`, `530`, ...) send `X-Frame-Options: SAMEORIGIN` themselves and are blocked in the iframe even when the app headers are correct. A `530` usually means the `cloudflared` connector is stopped or cannot reach the origin:
+
+```bash
+docker compose ps cloudflared
+docker compose up -d cloudflared
+docker compose logs --tail=50 cloudflared
+```
 
 ## 🤝 How to Contribute / Contact Us
 
