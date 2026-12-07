@@ -46,7 +46,9 @@ async def watch_session(
     try:
         # Always send the current state first: the page may have been opened
         # while Puryfi was already connected.
-        await websocket.send_json(registry.status_for_lock_config(lock_config))
+        await websocket.send_json(
+            await registry.status_for_lock_config(lock_config)
+        )
 
         # The profile/state may have been missed while PuryFi was loading the
         # account. Ask the live plugin for a fresh getState snapshot; the

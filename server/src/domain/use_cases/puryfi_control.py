@@ -91,11 +91,15 @@ async def _deliver_command(
     await queue.enqueue(link_token, msg_type, payload)
 
     connection = puryfi.get(link_token)
-    if (
-        connection is None
-        or not connection.ready
-        or not connection.intents_granted
-    ):
+    if connection is None or not connection.ready:
+        return False
+
+    if not connection.intents_granted:
+        # No protected command may be sent yet, but the browser UI still needs
+        # to know that this command is now blocked by missing intents.
+        publish = getattr(connection, "publish_status_now", None)
+        if publish is not None:
+            await publish()
         return False
 
     try:

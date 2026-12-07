@@ -50,6 +50,21 @@ export interface PuryfiPureVisionStateSchema {
 }
 
 /**
+ * One queued PuryFi command blocked by missing plugin intents.
+ *
+ * The payload is already redacted by the backend: secrets such as the
+ * emergency lock password never reach the browser.
+ */
+export interface PuryfiBlockedAction {
+    id: string;
+    msg_type: string;
+    payload: Record<string, unknown>;
+    created_at: string | null;
+    required_intents: string[];
+    missing_intents: string[];
+}
+
+/**
  * Payload pushed by the backend's realtime status channel.
  *
  * WebSocket frames are not part of the HTTP OpenAPI document, so this frame
@@ -65,4 +80,10 @@ export interface PuryfiRealtimeStatus {
     puryfi_has_lock?: boolean | null;
     puryfi_wblist?: PuryfiWblistConfigurationSchema | null;
     puryfi_purevision?: PuryfiPureVisionStateSchema | null;
+    /** Requested intents PuryFi has not granted yet. */
+    missing_intents?: string[];
+    /** Intents waiting for the user's approval in PuryFi. */
+    pending_intents?: string[];
+    /** Queued commands that cannot be delivered until the intents are granted. */
+    blocked_actions?: PuryfiBlockedAction[];
 }

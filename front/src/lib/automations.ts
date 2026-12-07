@@ -8,6 +8,8 @@ import type {
 
 import { formatDuration } from "./format";
 
+export type QueuedActionLike = Pick<QueuedActionSchema, "msg_type" | "payload">;
+
 export type AutomationStatusFilter = "all" | "active" | "disabled";
 export type AutomationOwnerFilter = "all" | "mine" | "keyholder" | "wearer";
 export type AutomationSourceFilter = "all" | "chaster" | "puryfi";
@@ -275,12 +277,12 @@ export function automationActionsSummary(automation: AutomationSchema): string {
     return automation.actions.map(actionSummary).join(", ");
 }
 
-function queuedStatePath(action: QueuedActionSchema): string | null {
+function queuedStatePath(action: QueuedActionLike): string | null {
     const path = action.payload?.path;
     return typeof path === "string" && path ? path : null;
 }
 
-export function queuedActionLabel(action: QueuedActionSchema): string {
+export function queuedActionLabel(action: QueuedActionLike): string {
     if (action.msg_type === "setState") {
         const path = queuedStatePath(action);
         if (path === "enabled") {
@@ -316,7 +318,7 @@ export function queuedActionLabel(action: QueuedActionSchema): string {
     return action.msg_type;
 }
 
-export function queuedActionSummary(action: QueuedActionSchema): string {
+export function queuedActionSummary(action: QueuedActionLike): string {
     if (action.msg_type === "setState") {
         const path = queuedStatePath(action);
         if (path === "enabled") {

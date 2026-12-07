@@ -86,6 +86,9 @@ describe("usePuryfiRealtimeStatus", () => {
                     blacklist: [{ mode: "regex", value: ".*porn.*" }],
                 },
                 puryfi_purevision: { connected: 0 },
+                missing_intents: [],
+                pending_intents: [],
+                blocked_actions: [],
             }),
         );
 
@@ -108,6 +111,9 @@ describe("usePuryfiRealtimeStatus", () => {
                 blacklist: [{ mode: "regex", value: ".*porn.*" }],
             },
             puryfi_purevision: { connected: 0 },
+            missing_intents: [],
+            pending_intents: [],
+            blocked_actions: [],
         });
     });
 

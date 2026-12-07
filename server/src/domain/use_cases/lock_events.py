@@ -62,7 +62,13 @@ async def _queue_and_flush(
     # only safe place for commands until PuryFi acknowledged `ready` and
     # granted the required intents. The bootstrap or `intentsGrant` drain will
     # deliver them later.
-    if not connection.ready or not connection.intents_granted:
+    if not connection.ready:
+        return connection, False
+
+    if not connection.intents_granted:
+        publish = getattr(connection, "publish_status_now", None)
+        if publish is not None:
+            await publish()
         return connection, False
 
     try:

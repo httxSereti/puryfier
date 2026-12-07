@@ -109,7 +109,9 @@ class ConnectionManager:
         await connection.close(code=code)
         return True
 
-    def status_for_lock_config(self, lock_config: LockSession) -> dict[str, Any]:
+    async def status_for_lock_config(
+        self, lock_config: LockSession
+    ) -> dict[str, Any]:
         """Current Puryfi link status, shaped for the extension UI sockets."""
         link_token = lock_config.link_token or ""
         support_tier = getattr(lock_config, "puryfi_support_tier", None)
@@ -145,11 +147,26 @@ class ConnectionManager:
                     else purevision
                 )
 
+            if getattr(connection, "ready", False) and getattr(
+                connection, "intents_known", False
+            ):
+                missing = getattr(connection, "missing_intents", [])
+                if missing:
+                    payload["missing_intents"] = list(missing)
+                pending = getattr(connection, "pending_intents", set())
+                if pending:
+                    payload["pending_intents"] = sorted(pending)
+                blocked_actions = getattr(connection, "blocked_actions", None)
+                if blocked_actions is not None:
+                    blocked = await blocked_actions()
+                    if blocked:
+                        payload["blocked_actions"] = blocked
+
         return payload
 
     # Domain-friendly alias.
-    def status_for_session(self, session: LockSession) -> dict[str, Any]:
-        return self.status_for_lock_config(session)
+    async def status_for_session(self, session: LockSession) -> dict[str, Any]:
+        return await self.status_for_lock_config(session)
 
     async def publish_status(self, connection: Connection) -> None:
         """Push the current status to every browser watching this session."""
@@ -165,7 +182,7 @@ class ConnectionManager:
 
         await watchers.broadcast(
             session_id,
-            self.status_for_lock_config(lock_config),
+            await self.status_for_lock_config(lock_config),
         )
 
     async def update_cached_config(

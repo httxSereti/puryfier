@@ -263,11 +263,12 @@ wearer cannot.
 The extension main page has five tabs: **Home** (live connection and automation summary),
 **Control Center** (enable, disable, lock or unlock PuryFi, with an optional lock timer,
 a live Pure Vision connection indicator, plus a live whitelist/blacklist editor for text
-and regex entries),
-**Automations** (full rule list, editing and recent activity), **Actions** (executed
-actions and the current PuryFi queue, including queued commands waiting for the
-plugin to reconnect), and **Settings** (non-legacy permissions such as
-`wearer_can_control` and `wearer_can_manage`). The Automations tab is
+and regex entries), **Automations** (full rule list, editing and recent activity),
+**Actions** (executed actions and the current PuryFi queue, including queued commands waiting
+for the plugin to reconnect), and **Settings** (non-legacy permissions such as
+`wearer_can_control` and `wearer_can_manage`). When PuryFi withholds plugin intents, the Home
+and Control Center views show a permission alert to both roles, name the missing permissions
+and list the queued actions blocked until they are granted. The Automations tab is
 split into **My automations** and **Templates**; automations can be searched, filtered and
 sorted, while templates are grouped by category and tagged with `puryfi` / `chaster`.
 Legacy freeze and media switches stay on the extension configuration page.

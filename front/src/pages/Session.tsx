@@ -8,6 +8,7 @@ import PageHeader from "@/components/common/layout/PageHeader";
 import PageShell from "@/components/common/layout/PageShell";
 import PuryfiConnection from "@/components/common/sessions/PuryfiConnection";
 import PuryfiControlCenter from "@/components/common/sessions/PuryfiControlCenter";
+import PuryfiIntentAlert from "@/components/common/sessions/PuryfiIntentAlert";
 import SessionAutomationsSummary from "@/components/common/sessions/SessionAutomationsSummary";
 import SessionSettings from "@/components/common/sessions/SessionSettings";
 import SessionSkeleton from "@/components/common/sessions/SessionSkeleton";
@@ -99,6 +100,13 @@ export default function Session() {
             </PageHeader>
 
             <MotdCard />
+
+            {session ? (
+                <PuryfiIntentAlert
+                    status={realtimeStatus}
+                    role={session.role}
+                />
+            ) : null}
 
             {error ? (
                 <ErrorAlert

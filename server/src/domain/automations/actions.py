@@ -377,16 +377,21 @@ class ActionExecutor:
 
         connection = self._puryfi.get(link_token)
         delivered = False
-        if connection is not None and connection.ready and connection.intents_granted:
-            try:
-                delivered = await connection.flush_queue()
-            except Exception:
-                log.warning(
-                    "automation.flush_failed",
-                    session_id=session.session_id,
-                    action_type=action.type,
-                    exc_info=True,
-                )
+        if connection is not None and connection.ready:
+            if not connection.intents_granted:
+                publish = getattr(connection, "publish_status_now", None)
+                if publish is not None:
+                    await publish()
+            else:
+                try:
+                    delivered = await connection.flush_queue()
+                except Exception:
+                    log.warning(
+                        "automation.flush_failed",
+                        session_id=session.session_id,
+                        action_type=action.type,
+                        exc_info=True,
+                    )
 
         return ActionResult(
             type=action.type,

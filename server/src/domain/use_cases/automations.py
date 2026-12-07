@@ -38,20 +38,13 @@ from domain.ports import (
     MessageQueue,
     PuryfiRegistry,
 )
+from domain.redaction import redact_queue_payload
 
 log = structlog.get_logger(__name__)
 
 MAX_RULES_PER_SESSION = 50
 MAX_ACTIVITY_EXECUTIONS = 500
 DEFAULT_ACTIVITY_EXECUTIONS = 200
-
-# Queue payloads are sent verbatim to PuryFi, so they can contain the emergency
-# lock password or an emergency server token. Never expose those values through
-# the read-only activity view.
-_SENSITIVE_QUEUE_KEYS = frozenset(
-    {"secret", "password", "emergencyServerToken", "emergencyClientToken"}
-)
-
 
 @dataclass(frozen=True, slots=True)
 class AutomationActor:
@@ -149,22 +142,6 @@ def _execution_schema(execution: Any) -> AutomationExecutionSchema:
         started_at=execution.started_at,
         finished_at=execution.finished_at,
     )
-
-
-def _redact_activity_payload(value: Any) -> Any:
-    """Recursively mask secrets without changing the command structure."""
-    if isinstance(value, dict):
-        return {
-            key: (
-                "***"
-                if key in _SENSITIVE_QUEUE_KEYS
-                else _redact_activity_payload(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact_activity_payload(item) for item in value]
-    return value
 
 
 def _snapshot(rule: Any) -> dict[str, Any]:
@@ -289,7 +266,7 @@ async def list_activity(
                 QueuedActionSchema(
                     id=command.id,
                     msg_type=command.msg_type,
-                    payload=_redact_activity_payload(command.payload),
+                    payload=redact_queue_payload(command.payload),
                     created_at=command.created_at,
                 )
             )

@@ -132,12 +132,20 @@ PuryFi reconnects, the initial `getState` snapshot is compared with that saved
 value, so a transition that happened while the socket was down still emits the
 corresponding event.
 
-A successful `requestPluginIntents` response is treated as the grant itself:
-some PuryFi runtimes authorise the requested intents without sending an
-`intentsGrant` echo. Puryfier therefore does not block the protected setup while
-waiting for one. If the runtime keeps the intents pending, Puryfier re-sends the
-plugin manifest with a temporary description to force the storage update that
-triggers PuryFi's own intent-grant handler, then restores the manifest.
+A successful `requestPluginIntents` response is **not** treated as a grant.
+Current PuryFi builds only add the requested intents to `pendingIntents`; the
+user approves them in PuryFi, which then sends `intentsGrant`. Puryfier reads
+both `getPluginIntents` and `getPendingPluginIntents` during the handshake and
+keeps the two sets separate. Older runtimes that authorise a request
+immediately keep working: when the pending-intents query is unavailable,
+Puryfier falls back to trusting the accepted request.
+
+While intents are missing, the live status exposes `missing_intents`,
+`pending_intents` and the queued `blocked_actions`. The extension main page
+shows this as a permission alert to both the keyholder and the wearer, lists
+which queued commands are on hold, and names the permission each one needs.
+The alert clears automatically when PuryFi sends the new grant. Revoked
+intents are detected because `intentsGrant` is treated as the complete list.
 
 ### Supported conditions
 

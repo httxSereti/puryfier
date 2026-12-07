@@ -1,7 +1,6 @@
 """One supervised actor per Puryfi WebSocket connection."""
 
 import asyncio
-import time
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -26,10 +25,12 @@ from domain.entities import (
     PuryfiWblistConfigurationSchema,
 )
 from domain.ports import LockSessionRepository, MediaScanSink, MessageQueue
+from domain.redaction import redact_queue_payload
 from infra.logging import get_logger
 from infra.queue import MongoMessageQueue
 from infra.repositories import MongoLockSessionRepository
 from realtime.protocol import (
+    all_intents,
     base_optional_intents,
     decode,
     encode,
@@ -37,6 +38,7 @@ from realtime.protocol import (
     manifest,
     optional_intents,
     purevision_intents,
+    required_intents_for_message,
 )
 from workers.outbound import drain_queued_messages
 
@@ -113,8 +115,15 @@ class Connection:
         self.puryfi_version: str | None = None
         self.api_version: str | None = None
         self.instance_id: str | None = None
-        # Live PuryFi state shown in the extension UI (optional permissions).
+        # Intent grants reported by PuryFi. A successful requestPluginIntents
+        # only adds intents to `pending_intents` on current runtimes: the user
+        # still has to approve them, and PuryFi then sends `intentsGrant`.
         self.granted_intents: set[str] = set()
+        self.pending_intents: set[str] = set()
+        # Whether the runtime supports getPendingPluginIntents. Older builds
+        # authorise requests immediately and may not expose pending intents.
+        self._pending_intents_supported = False
+        # Live PuryFi state shown in the extension UI (optional permissions).
         self.puryfi_enabled: bool | None = None
         self.puryfi_has_lock: bool | None = None
         # Live whitelist/blacklist configuration, kept in memory only. PuryFi
@@ -184,16 +193,157 @@ class Connection:
         """True once PuryFi completed the handshake and granted our intents."""
         return not self._closed and self.ready and self.intents_granted
 
-    def _trust_requested_intents(self, requested: Iterable[str]) -> None:
-        """Treat successfully requested intents as granted.
+    @property
+    def intents_known(self) -> bool:
+        """True once the handshake read the real grant state from PuryFi."""
+        return self._handshake_completed
 
-        PuryFi authorises every requested intent but some runtime builds do not
-        echo an ``intentsGrant`` message. Waiting for that echo would leave the
-        connection unable to subscribe to state or send protected commands.
-        """
-        self.granted_intents.update(requested)
-        if all(intent in self.granted_intents for intent in intents):
+    @property
+    def missing_intents(self) -> list[str]:
+        """Every requested intent PuryFi has not granted yet."""
+        return [
+            intent for intent in all_intents if intent not in self.granted_intents
+        ]
+
+    @property
+    def missing_required_intents(self) -> list[str]:
+        return [intent for intent in intents if intent not in self.granted_intents]
+
+    def _sync_intents_granted_event(self) -> bool:
+        """Update the required-intents gate and report a new transition."""
+        all_required_granted = all(
+            intent in self.granted_intents for intent in intents
+        )
+        newly_granted = all_required_granted and not self.intents_granted_event.is_set()
+        if all_required_granted:
             self.intents_granted_event.set()
+        else:
+            self.intents_granted_event.clear()
+        return newly_granted
+
+    def _set_granted_intents(self, granted: Iterable[str]) -> bool:
+        """Replace the granted set with PuryFi's authoritative answer."""
+        self.granted_intents = set(granted)
+        self.pending_intents.difference_update(self.granted_intents)
+        return self._sync_intents_granted_event()
+
+    def _record_requested_intents(self, requested: Iterable[str]) -> None:
+        """Record successfully requested intents that are still not granted.
+
+        Current PuryFi builds only add them to ``pendingIntents`` and wait for
+        the user's approval. Older builds authorise them immediately and may
+        not implement the pending-intents query, so fall back to the previous
+        optimistic grant in that case.
+        """
+        missing = set(requested) - self.granted_intents
+        if not missing:
+            return
+        if self._pending_intents_supported:
+            self.pending_intents.update(missing)
+            return
+        self.granted_intents.update(missing)
+        self.pending_intents.difference_update(missing)
+        self._sync_intents_granted_event()
+
+    async def _load_pending_intents(self) -> None:
+        """Read the intents PuryFi already queued for user approval."""
+        try:
+            res = await self.send_message("getPendingPluginIntents", {})
+        except asyncio.CancelledError:
+            raise
+        except (ConnectionError, TimeoutError):
+            return
+
+        if (
+            isinstance(res, dict)
+            and res.get("type") == "ok"
+            and isinstance(res.get("pendingIntents"), list)
+        ):
+            self._pending_intents_supported = True
+            self.pending_intents = set(res["pendingIntents"]) - set(
+                self.granted_intents
+            )
+
+    async def _refresh_grants(self, requested: Iterable[str] = ()) -> None:
+        """Re-read granted intents after a request and update the UI gate."""
+        try:
+            res = await self.send_message("getPluginIntents", {})
+        except asyncio.CancelledError:
+            raise
+        except (ConnectionError, TimeoutError):
+            return
+
+        if (
+            isinstance(res, dict)
+            and res.get("type") == "ok"
+            and isinstance(res.get("intents"), list)
+        ):
+            self._set_granted_intents(res["intents"])
+
+        self._record_requested_intents(requested)
+
+    def mark_missing_intents(self, required: Iterable[str]) -> None:
+        """Record intents rejected by PuryFi even if no revoke event arrived.
+
+        The runtime is authoritative: a ``missingPluginIntents`` error means
+        the local grant cache is stale. Clearing the affected intents keeps the
+        queue gated and makes the browser alert name the actual permission.
+        """
+        changed = False
+        for intent in required:
+            if intent in self.granted_intents:
+                self.granted_intents.discard(intent)
+                changed = True
+            self.pending_intents.discard(intent)
+            changed = True
+        if changed:
+            self._sync_intents_granted_event()
+
+    async def blocked_actions(self) -> list[dict[str, object]]:
+        """Describe queued commands that cannot pass PuryFi's intent checks."""
+        missing = set(self.missing_intents)
+        link_token = self.user_link_token
+        if not missing or not link_token:
+            return []
+
+        try:
+            commands = await self._queue.fetch(link_token)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning(
+                "connection.blocked_actions_failed",
+                session_id=getattr(self.session, "session_id", None),
+                exc_info=True,
+            )
+            return []
+
+        actions: list[dict[str, object]] = []
+        for command in commands:
+            required = required_intents_for_message(
+                command.msg_type, command.payload
+            )
+            command_missing = [
+                intent for intent in required if intent in missing
+            ]
+            if not command_missing:
+                continue
+            created_at = command.created_at
+            actions.append(
+                {
+                    "id": command.id,
+                    "msg_type": command.msg_type,
+                    "payload": redact_queue_payload(command.payload),
+                    "created_at": (
+                        created_at.isoformat()
+                        if hasattr(created_at, "isoformat")
+                        else created_at
+                    ),
+                    "required_intents": list(required),
+                    "missing_intents": command_missing,
+                }
+            )
+        return actions
 
     @property
     def seen_censored_objects(self) -> int:
@@ -209,6 +359,10 @@ class Connection:
     async def _publish_status(self) -> None:
         if self._status_publisher is not None:
             await self._status_publisher(self)
+
+    async def publish_status_now(self) -> None:
+        """Push the current status, including blocked intents/actions."""
+        await self._publish_status()
 
     def _automation_context(self) -> dict[str, object]:
         """Snapshot the state automation conditions can inspect."""
@@ -494,11 +648,10 @@ class Connection:
         elif msg_type == "intentsGrant":
             granted = set(payload.get("intents", []))
             previous = set(self.granted_intents)
-            removed = sorted(previous - granted)
-            # Some PuryFi builds authorise requested intents without echoing
-            # the complete list. Merge instead of replacing so the optimistic
-            # grants are not lost.
-            self.granted_intents.update(granted)
+            # PuryFi sends the complete grant list whenever the user changes
+            # it, so replace the state: this also detects revoked intents.
+            newly_granted = self._set_granted_intents(granted)
+            removed = sorted(previous - self.granted_intents)
 
             revoked_lock_intents = sorted(
                 set(PURYFI_LOCK_INTENTS) & set(removed)
@@ -514,37 +667,24 @@ class Connection:
                 intent for intent in optional_intents if intent in granted
             }
             if optional_granted and self.ready and self._handshake_completed:
-                # Optional intents are requested optimistically, so a grant
-                # echo can arrive after they were already cached. Any actual
-                # optional grant may unblock a queued whitelist command, so
-                # refresh the state and drain instead of comparing sets.
+                # A late optional grant may unblock a queued whitelist command:
+                # refresh the state and drain it now.
                 self._spawn(
                     self._on_optional_intents_granted(),
                     name="puryfi-optional-intents",
                 )
-
-            all_required_granted = all(
-                intent in self.granted_intents for intent in intents
-            )
-            if all_required_granted:
-                newly_granted = not self.intents_granted_event.is_set()
-                self.intents_granted_event.set()
+            if newly_granted and self.ready and self._handshake_completed:
                 # Commands queued while intents were missing must not wait for
                 # a reconnect: finish the intent-gated setup, then drain them
                 # as soon as the grant arrives.
-                if (
-                    newly_granted
-                    and self.ready
-                    and self._handshake_completed
-                ):
-                    self._spawn(
-                        self._on_intents_granted(),
-                        name="puryfi-intents-drain",
-                    )
-            else:
-                # Permissions can be revoked after the handshake. Protected
-                # commands must stay in the durable queue until they return.
-                self.intents_granted_event.clear()
+                self._spawn(
+                    self._on_intents_granted(),
+                    name="puryfi-intents-drain",
+                )
+
+            # A revocation must reach the browser UI without waiting for a
+            # state change so the missing-permissions alert appears promptly.
+            await self._publish_status()
 
         elif msg_type == "stateChange":
             # Keep the cached profile and PuryFi state in sync. These handlers
@@ -709,7 +849,8 @@ class Connection:
                 )
                 return False
 
-            # 3. Read the intents already granted in the past.
+            # 3. Read the intents already granted in the past and the ones
+            # still waiting for the user's approval.
             step = "getPluginIntents"
             res = await self.send_message("getPluginIntents", {})
             if res.get("type", "") == "error":
@@ -719,21 +860,18 @@ class Connection:
                     error=res.get("message"),
                 )
                 return False
+            self._set_granted_intents(res.get("intents", []))
+            await self._load_pending_intents()
 
-            # 4. Request the missing intents. PuryFi authorises requested
-            # intents but does not always echo an `intentsGrant`, so record
-            # them locally instead of waiting for that message.
-            granted_intents = set(res.get("intents", []))
-            self.granted_intents = granted_intents
-            missing_intents = [
-                intent for intent in intents if intent not in granted_intents
-            ]
+            # 4. Request the missing intents. Current PuryFi builds only mark
+            # them pending: the user approves them in PuryFi and the grant then
+            # arrives as an `intentsGrant` event.
+            missing_required = self.missing_required_intents
             missing_optional = [
-                intent
-                for intent in optional_intents
-                if intent not in granted_intents
+                intent for intent in optional_intents if intent not in self.granted_intents
             ]
-            if missing_intents:
+            requested: list[str] = []
+            if missing_required:
                 step = "requestPluginIntents"
                 res = await self.send_message(
                     "requestPluginIntents", {"intents": intents}
@@ -745,24 +883,22 @@ class Connection:
                         error=res.get("message"),
                     )
                     return False
-                self._trust_requested_intents(intents)
+                requested.extend(intents)
                 log.info(
                     "connection.intents_pending",
                     session_id=self.session.session_id,
-                    missing_intents=missing_intents,
+                    missing_intents=missing_required,
                     optional_intents=missing_optional,
                 )
-                await self._request_optional_intents(missing_optional)
-            elif missing_optional:
-                # Optional permissions only power the live state display: the
-                # handshake must not wait for the user to approve them.
-                await self._request_optional_intents(missing_optional)
-                self.intents_granted_event.set()
-            else:
-                self.intents_granted_event.set()
 
-            if missing_intents or missing_optional:
-                await self._force_intent_grant()
+            requested.extend(
+                await self._request_optional_intents(missing_optional)
+            )
+            if requested:
+                # PuryFi may have approved the request synchronously, or may
+                # have queued it for the user. Refresh the authoritative list
+                # instead of treating the request itself as a grant.
+                await self._refresh_grants(requested)
 
             self._handshake_completed = True
             if self.intents_granted:
@@ -788,34 +924,36 @@ class Connection:
 
     async def _request_optional_intents(
         self, missing_optional: list[str]
-    ) -> None:
+    ) -> list[str]:
         """Ask for optional state permissions without failing the handshake.
 
         The whitelist intents are newer than the base optional permissions: if
         an older runtime rejects the batch, retry without them. Pure Vision is
         requested separately so a runtime that does not know its intent cannot
         revoke the other optional permissions.
+
+        Returns the intents whose request was accepted by PuryFi.
         """
         if not missing_optional:
-            return
+            return []
 
+        requested: list[str] = []
         # Keep the Pure Vision intent out of the main batch: an older runtime
         # that does not know it must not cause the whitelist/enabled/lock
         # permissions to be dropped as well.
-        requested = list(base_optional_intents)
-        if not await self._send_intents_request(requested):
+        batch = list(base_optional_intents)
+        if await self._send_intents_request(batch):
+            requested.extend(batch)
+        else:
             fallback = [
                 intent
-                for intent in requested
+                for intent in batch
                 if intent not in WB_LIST_INTENTS
             ]
             if fallback and await self._send_intents_request(fallback):
-                requested = fallback
-            else:
-                requested = []
+                requested.extend(fallback)
 
         if requested:
-            self._trust_requested_intents(requested)
             log.info(
                 "connection.optional_intents_pending",
                 session_id=self.session.session_id,
@@ -829,11 +967,13 @@ class Connection:
         if wants_purevision and await self._send_intents_request(
             purevision_intents
         ):
-            self._trust_requested_intents(purevision_intents)
+            requested.extend(purevision_intents)
             log.info(
                 "connection.purevision_intent_pending",
                 session_id=self.session.session_id,
             )
+
+        return requested
 
     async def _send_intents_request(self, requested: list[str]) -> bool:
         """Request one batch of intents; return False when it was rejected."""
@@ -859,44 +999,6 @@ class Connection:
             )
             return False
         return True
-
-    async def _force_intent_grant(self) -> None:
-        """Force PuryFi to flush pending intents through its storage listener.
-
-        Some PuryFi builds only move ``pendingIntents`` into ``intents`` when
-        the stored plugin object changes. Re-sending the manifest with a unique
-        description guarantees that storage write, then restores the public
-        manifest. This avoids patching the extension build.
-        """
-        kick = {
-            **manifest,
-            "description": (
-                f"{manifest['description']} "
-                f"intent-sync-{time.monotonic_ns()}"
-            ),
-        }
-        try:
-            await self.send_message("setPluginManifest", {"manifest": kick})
-            await asyncio.sleep(0.05)
-            await self.send_message("setPluginManifest", {"manifest": manifest})
-        except (ConnectionError, TimeoutError):
-            return
-
-        for _ in range(10):
-            try:
-                res = await self.send_message("getPluginIntents", {})
-            except (ConnectionError, TimeoutError):
-                return
-            if isinstance(res, dict) and res.get("type") == "ok":
-                granted = set(res.get("intents", []))
-                if granted:
-                    self.granted_intents.update(granted)
-                    if all(
-                        intent in self.granted_intents for intent in intents
-                    ):
-                        self.intents_granted_event.set()
-                    return
-            await asyncio.sleep(0.05)
 
     async def _on_intents_granted(self) -> None:
         """Finish intent-gated setup, then deliver the queued commands."""
@@ -1263,11 +1365,12 @@ class Connection:
         )
 
     async def _retry_state_until_available(self) -> None:
-        """Retry the optional state while PuryFi is granting intents.
+        """Retry the optional state while the user approves intents.
 
-        PuryFi may authorise requested intents asynchronously without echoing
-        ``intentsGrant``. The first subscription can therefore be rejected with
-        ``missingPluginIntents``; retry with the intent request a few times.
+        The first subscription can be rejected with ``missingPluginIntents``
+        while PuryFi is waiting for approval. Re-send the request a few times:
+        a user may approve it between two attempts, and the resulting
+        ``intentsGrant`` unlocks the normal live update path.
         """
         for delay in (0.25, 0.5, 1.0, 2.0, 4.0):
             await asyncio.sleep(delay)
@@ -1287,16 +1390,22 @@ class Connection:
                 )
             ):
                 return
+            requested: list[str] = []
             try:
                 await self.send_message(
                     "requestPluginIntents", {"intents": intents}
                 )
+                requested.extend(intents)
             except (ConnectionError, TimeoutError):
                 return
             # Request optional permissions separately so an older runtime
             # that does not know the whitelist intents can still grant the
             # live enabled/lock state.
-            await self._request_optional_intents(optional_intents)
+            requested.extend(
+                await self._request_optional_intents(optional_intents)
+            )
+            if requested:
+                await self._refresh_grants(requested)
             try:
                 await self.refresh_puryfi_state()
             except (ConnectionError, TimeoutError):
@@ -1502,14 +1611,22 @@ class Connection:
         drains them. Returns True only when every queued message was delivered.
         """
         if not self.can_send_protected:
+            # A connected plugin without intents still has to expose which
+            # queued commands are now blocked by the missing permissions.
+            if self.ready:
+                await self._publish_status()
             return False
 
         async with self._drain_lock:
             # Readiness may have changed while waiting for the lock (e.g. the
             # socket closed): re-check before touching the queue.
             if not self.can_send_protected:
+                await self._publish_status()
                 return False
-            return await drain_queued_messages(
+            had_blocked_actions = bool(
+                self.missing_intents and await self.blocked_actions()
+            )
+            delivered = await drain_queued_messages(
                 connection=self,
                 queue=self._queue,
                 sessions=self._sessions,
@@ -1517,13 +1634,21 @@ class Connection:
                 intents_timeout=self.INTENTS_TIMEOUT_SECONDS,
                 wait_for_intents=False,
             )
+            # Refresh blocked actions after a partial drain, or clear them
+            # after the commands that were previously blocked got delivered.
+            if had_blocked_actions or not delivered:
+                await self._publish_status()
+            return delivered
 
     async def process_queued_messages(
         self, user_link_token: str, *, wait_for_intents: bool = True
     ) -> bool:
         """Drain durable messages through the outbound worker."""
         async with self._drain_lock:
-            return await drain_queued_messages(
+            had_blocked_actions = bool(
+                self.missing_intents and await self.blocked_actions()
+            )
+            delivered = await drain_queued_messages(
                 connection=self,
                 queue=self._queue,
                 sessions=self._sessions,
@@ -1531,3 +1656,6 @@ class Connection:
                 intents_timeout=self.INTENTS_TIMEOUT_SECONDS,
                 wait_for_intents=wait_for_intents,
             )
+            if had_blocked_actions or not delivered:
+                await self._publish_status()
+            return delivered

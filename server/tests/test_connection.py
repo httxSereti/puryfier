@@ -594,11 +594,9 @@ class TestPendingIntents:
                 )
             )
 
-            await asyncio.wait_for(task, 1)
-            assert "readEnabledState" in connection.granted_intents
-            assert not WB_LIST_INTENTS.intersection(
-                connection.granted_intents
-            )
+            accepted = await asyncio.wait_for(task, 1)
+            assert "readEnabledState" in accepted
+            assert not WB_LIST_INTENTS.intersection(accepted)
             await connection.stop()
 
         run(scenario())
@@ -641,11 +639,9 @@ class TestPendingIntents:
                 )
             )
 
-            await asyncio.wait_for(task, 1)
-            assert "readEnabledState" in connection.granted_intents
-            assert PUREVISION_INTENTS.isdisjoint(
-                connection.granted_intents
-            )
+            accepted = await asyncio.wait_for(task, 1)
+            assert "readEnabledState" in accepted
+            assert PUREVISION_INTENTS.isdisjoint(accepted)
             await connection.stop()
 
         run(scenario())
@@ -734,7 +730,7 @@ class TestPuryfiProtocolEvents:
 
         run(scenario())
 
-    def test_intents_grant_is_merged_without_an_event(self):
+    def test_intents_grant_replaces_revoked_intents_without_an_event(self):
         async def scenario():
             connection, _, engine = make_event_connection()
             connection.ready = True
@@ -757,8 +753,11 @@ class TestPuryfiProtocolEvents:
             )
 
             assert engine.events == []
-            assert "writeEnabledState" in connection.granted_intents
-            assert connection.intents_granted is True
+            # PuryFi sends the complete list: a missing intent is a revocation,
+            # and protected commands must stay queued until it returns.
+            assert "writeEnabledState" not in connection.granted_intents
+            assert connection.intents_granted is False
+            assert "writeEnabledState" in connection.missing_intents
             await connection.stop()
 
         run(scenario())

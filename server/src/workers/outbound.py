@@ -10,6 +10,7 @@ from realtime.protocol import (
     base_optional_intents,
     intents,
     purevision_intents,
+    required_intents_for_message,
 )
 
 log = structlog.get_logger(__name__)
@@ -98,6 +99,15 @@ async def drain_queued_messages(
             if error_name in MISSING_INTENTS_ERRORS:
                 # Keep the message queued for the next drain and re-request
                 # intents. The `intentsGrant` handler triggers that drain.
+                mark_missing = getattr(
+                    connection, "mark_missing_intents", None
+                )
+                if mark_missing is not None:
+                    mark_missing(
+                        required_intents_for_message(
+                            command.msg_type, command.payload
+                        )
+                    )
                 try:
                     await connection.send_message(
                         "requestPluginIntents", {"intents": intents}

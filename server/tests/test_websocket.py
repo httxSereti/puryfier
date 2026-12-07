@@ -90,11 +90,22 @@ def answer_handshake(
     puryfi,
     *,
     granted_intents: list[str] | None = None,
+    pending_intents: list[str] | None = None,
+    auto_grant: bool = False,
+    stop_after_intents_refresh: bool = False,
     puryfi_enabled: bool = True,
     has_lock: bool = True,
 ) -> None:
-    """Answer the server's init RPCs so the plugin becomes fully ready."""
-    granted = granted_intents or INTENTS
+    """Answer the server's init RPCs so the plugin becomes fully ready.
+
+    ``auto_grant=False`` mirrors current PuryFi builds: requesting an intent
+    only adds it to ``pendingIntents`` until the user approves it. Set
+    ``stop_after_intents_refresh`` to return as soon as the server re-read the
+    granted list, before the intent-gated setup starts.
+    """
+    granted = list(granted_intents if granted_intents is not None else INTENTS)
+    pending = list(pending_intents or [])
+    intent_reads = 0
     for _ in range(50):
         message = msgpack.unpackb(puryfi.receive_bytes())
         if "type" not in message:
@@ -103,6 +114,7 @@ def answer_handshake(
         msg_type = message["type"]
         path = message["payload"].get("path")
         if msg_type == "getPluginIntents":
+            intent_reads += 1
             puryfi.send_bytes(
                 rpc_response(
                     message,
@@ -112,6 +124,24 @@ def answer_handshake(
                     },
                 )
             )
+        elif msg_type == "getPendingPluginIntents":
+            puryfi.send_bytes(
+                rpc_response(
+                    message,
+                    {
+                        "type": "ok",
+                        "pendingIntents": pending,
+                    },
+                )
+            )
+        elif msg_type == "requestPluginIntents":
+            requested = message["payload"].get("intents", [])
+            if auto_grant:
+                granted = sorted(set(granted) | set(requested))
+                pending = [intent for intent in pending if intent not in granted]
+            else:
+                pending = sorted(set(pending) | set(requested))
+            puryfi.send_bytes(rpc_response(message, {"type": "ok"}))
         elif msg_type == "getState" and path == "enabled":
             puryfi.send_bytes(
                 rpc_response(message, {"type": "ok", "value": puryfi_enabled})
@@ -146,6 +176,8 @@ def answer_handshake(
         else:
             puryfi.send_bytes(rpc_response(message, {"type": "ok"}))
 
+        if stop_after_intents_refresh and intent_reads >= 2:
+            return
         if msg_type == "subscribeToStaticMediaScans":
             return
 
@@ -563,9 +595,21 @@ class TestRealtimeStatus:
                     "puryfi_version": "0.8.7.1",
                     "puryfi_username": PROFILE_USERNAME,
                     "puryfi_support_tier": PROFILE_SUPPORT_TIER,
-                    "puryfi_enabled": True,
-                    "puryfi_has_lock": True,
-                    "puryfi_purevision": {"connected": 0},
+                    # Optional state permissions wait for the user approval.
+                    "missing_intents": [
+                        "readEnabledState",
+                        "readLockConfigurationState",
+                        "readWBlistConfigurationState",
+                        "writeWBlistConfigurationState",
+                        "readPureVisionState",
+                    ],
+                    "pending_intents": [
+                        "readEnabledState",
+                        "readLockConfigurationState",
+                        "readPureVisionState",
+                        "readWBlistConfigurationState",
+                        "writeWBlistConfigurationState",
+                    ],
                 }
 
                 stored = mongo_db["users_lock_configurations"].find_one(
@@ -583,6 +627,138 @@ class TestRealtimeStatus:
                     "puryfi_username": PROFILE_USERNAME,
                     "puryfi_support_tier": PROFILE_SUPPORT_TIER,
                 }
+
+    def test_pending_intents_are_published_without_being_trusted(
+        self, client, seed_lock_configuration, monkeypatch
+    ):
+        seed_lock_configuration(
+            session_id="pending-session", link_token="pending-token"
+        )
+
+        async def fake_get_session_auth(_main_token: str) -> dict:
+            return {"role": "wearer", "session": {"sessionId": "pending-session"}}
+
+        monkeypatch.setattr(chaster_api, "get_session_auth", fake_get_session_auth)
+
+        with client.websocket_connect("/ws/session/main-token") as watcher:
+            assert watcher.receive_json()["is_online"] is False
+
+            with client.websocket_connect("/ws/pending-token") as puryfi:
+                send_ready(puryfi)
+                assert watcher.receive_json()["is_online"] is True
+
+                answer_handshake(
+                    puryfi,
+                    granted_intents=[],
+                    stop_after_intents_refresh=True,
+                )
+
+                frame = watcher.receive_json()
+                for _ in range(10):
+                    if "missing_intents" in frame:
+                        break
+                    frame = watcher.receive_json()
+
+                assert set(INTENTS) <= set(frame["missing_intents"])
+                assert "readPureVisionState" in frame["missing_intents"]
+                assert set(INTENTS) <= set(frame["pending_intents"])
+
+                connection = manager.get_by_user_link_token("pending-token")
+                assert connection is not None
+                assert connection.intents_granted is False
+                assert connection.granted_intents == set()
+
+                puryfi.send_bytes(
+                    msgpack.packb(
+                        {
+                            "type": "intentsGrant",
+                            "payload": {"intents": INTENTS},
+                        }
+                    )
+                )
+
+                frame = watcher.receive_json()
+                for _ in range(10):
+                    if "missing_intents" not in frame or set(
+                        INTENTS
+                    ).isdisjoint(frame["missing_intents"]):
+                        break
+                    frame = watcher.receive_json()
+
+                assert set(INTENTS).isdisjoint(
+                    frame.get("missing_intents", [])
+                )
+                assert "readPureVisionState" in frame["missing_intents"]
+                assert connection.intents_granted is True
+
+                puryfi.close()
+
+    def test_blocked_actions_are_published_with_redacted_payloads(
+        self, client, seed_lock_configuration, mongo_db, monkeypatch
+    ):
+        seed_lock_configuration(
+            session_id="blocked-session", link_token="blocked-token"
+        )
+        mongo_db["queued_messages"].insert_many(
+            [
+                {
+                    "link_token": "blocked-token",
+                    "msg_type": "setState",
+                    "payload": {
+                        "path": "lockConfiguration",
+                        "value": {
+                            "password": {"secret": "top-secret"},
+                            "timer": None,
+                            "timerPlus": None,
+                        },
+                    },
+                    "created_at": "2026-01-01T00:00:01Z",
+                },
+                {
+                    "link_token": "blocked-token",
+                    "msg_type": "setState",
+                    "payload": {"path": "enabled", "value": True},
+                    "created_at": "2026-01-01T00:00:02Z",
+                },
+            ]
+        )
+
+        async def fake_get_session_auth(_main_token: str) -> dict:
+            return {"role": "wearer", "session": {"sessionId": "blocked-session"}}
+
+        monkeypatch.setattr(chaster_api, "get_session_auth", fake_get_session_auth)
+
+        with client.websocket_connect("/ws/session/main-token") as watcher:
+            assert watcher.receive_json()["is_online"] is False
+
+            with client.websocket_connect("/ws/blocked-token") as puryfi:
+                send_ready(puryfi)
+                assert watcher.receive_json()["is_online"] is True
+
+                answer_handshake(
+                    puryfi,
+                    granted_intents=[],
+                    stop_after_intents_refresh=True,
+                )
+
+                frame = watcher.receive_json()
+                for _ in range(10):
+                    if frame.get("blocked_actions"):
+                        break
+                    frame = watcher.receive_json()
+
+                blocked = frame["blocked_actions"]
+                assert [action["payload"]["path"] for action in blocked] == [
+                    "lockConfiguration",
+                    "enabled",
+                ]
+                assert blocked[0]["payload"]["value"]["password"] == "***"
+                assert blocked[0]["missing_intents"] == [
+                    "writeLockConfigurationState"
+                ]
+                assert blocked[1]["missing_intents"] == ["writeEnabledState"]
+
+                puryfi.close()
 
     def test_optional_puryfi_state_is_published_to_the_session_watcher(
         self, client, seed_lock_configuration, monkeypatch

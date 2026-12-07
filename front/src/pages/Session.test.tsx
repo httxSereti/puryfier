@@ -124,6 +124,94 @@ describe("Session page", () => {
         expect(screen.getByText("Lock set")).toBeInTheDocument();
     });
 
+    it("shows the intent alert directly below the development card", async () => {
+        setChasterHash({ mainToken: "main-token" });
+        fetchSessionMock.mockResolvedValue(
+            makeSession({
+                role: "keyholder",
+                is_online: true,
+                has_linked_plugin: true,
+            }),
+        );
+        realtimeStatusMock.mockReturnValue({
+            is_online: true,
+            has_linked_plugin: true,
+            puryfi_version: "0.8.8.0",
+            puryfi_username: "alice",
+            puryfi_support_tier: null,
+            missing_intents: [
+                "writeEnabledState",
+                "writeWBlistConfigurationState",
+            ],
+            pending_intents: ["writeEnabledState"],
+            blocked_actions: [
+                {
+                    id: "queued-1",
+                    msg_type: "setState",
+                    payload: { path: "enabled", value: true },
+                    created_at: "2026-12-06T12:00:00Z",
+                    required_intents: ["writeEnabledState"],
+                    missing_intents: ["writeEnabledState"],
+                },
+            ],
+        });
+
+        const user = userEvent.setup();
+        render(<Session />);
+
+        const alert = await screen.findByRole("alert");
+        const developmentCard = screen.getByText("Puryfier is in development");
+
+        expect(
+            developmentCard.compareDocumentPosition(alert) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(alert).toHaveTextContent("PuryFi permissions missing");
+        expect(alert).toHaveTextContent("Enable or disable PuryFi");
+        expect(alert).toHaveTextContent("Edit the whitelist/blacklist");
+        expect(alert).toHaveTextContent("Enable PuryFi");
+        expect(alert).toHaveTextContent("1 action blocked");
+        expect(alert).toHaveTextContent(
+            "Ask the wearer to open PuryFi → Plugins → Puryfier",
+        );
+
+        await user.click(
+            screen.getByRole("button", { name: "Collapse" }),
+        );
+        expect(
+            screen.queryAllByText("Enable or disable PuryFi"),
+        ).toHaveLength(0);
+        expect(
+            screen.getByRole("button", { name: "Expand" }),
+        ).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Expand" }));
+        expect(
+            screen.getAllByText("Enable or disable PuryFi").length,
+        ).toBeGreaterThan(0);
+    });
+
+    it("tells the wearer how to approve the missing intents", async () => {
+        setChasterHash({ mainToken: "main-token" });
+        fetchSessionMock.mockResolvedValue(makeSession({ role: "wearer" }));
+        realtimeStatusMock.mockReturnValue({
+            is_online: true,
+            has_linked_plugin: true,
+            puryfi_version: "0.8.8.0",
+            puryfi_username: "alice",
+            puryfi_support_tier: null,
+            missing_intents: ["readUserState"],
+            pending_intents: ["readUserState"],
+        });
+
+        render(<Session />);
+
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("Open PuryFi → Plugins → Puryfier");
+        expect(alert).toHaveTextContent("Read the PuryFi profile");
+        expect(alert).toHaveTextContent("pending");
+    });
+
     it("shows the offline state for a linked plugin", async () => {
         setChasterHash({ mainToken: "main-token" });
         fetchSessionMock.mockResolvedValue(

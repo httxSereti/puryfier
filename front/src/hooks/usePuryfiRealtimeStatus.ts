@@ -69,6 +69,9 @@ export function usePuryfiRealtimeStatus(
                             ...(frame.puryfi_purevision !== undefined
                                 ? { puryfi_purevision: frame.puryfi_purevision }
                                 : {}),
+                            missing_intents: frame.missing_intents ?? [],
+                            pending_intents: frame.pending_intents ?? [],
+                            blocked_actions: frame.blocked_actions ?? [],
                         });
                     }
                 } catch {
